@@ -29,6 +29,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_18_attunement_bonuses.sql` | Attunements reworked: haste, crit or regeneration, the same strength at every level |
 | `data/sql/db-characters/mod_starter_experience_02_reset_attunements.sql` | Clears characters' old attunement choices |
 | `data/sql/db-world/mod_starter_experience_19_trim_starting_zones.sql` | Removes the starting-zone Copper Veins; Swiftness and Precision 10%, Renewal 5% |
+| `data/sql/db-world/mod_starter_experience_20_all_races_all_classes.sql` | Every class for every race: start locations, action bars, skills, outfits, extra class trainers |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -83,12 +84,30 @@ recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3
 | Warlock | Dreadstaff of the Worthy (9100018) | Shadow Bolt |
 | Druid | Oakstaff of the Worthy (9100019) | Wrath |
 
+## All races, all classes
+
+Every race can be every class. The character screen needs `patch-z.mpq` in the client's `Data` folder (it unlocks the
+new race/class pairs there); file 20 does the server side:
+
+- Start locations: each new pair starts in its race's usual starting area.
+- Action bars: the class's usual starting buttons plus the race's racial ability.
+- Starting outfits and skill rules: copied from `patch-z.mpq` into `charstartoutfit_dbc` and `skillraceclassinfo_dbc`,
+  so the server gives the same gear the character screen shows. Only the new pairs' outfits are added; existing
+  characters' outfits are unchanged.
+- Weapon skills for starting weapons a race didn't use before (for example Guns for Human hunters).
+- Class trainers: each starting area gets a trainer for every class it doesn't already train (26 in all), in a line
+  just behind its Trial Warden. They teach the full class list.
+
+Not handled yet: class quests (shaman totems, hunter pet taming, warlock Voidwalker, druid Bear Form) start from
+race-specific NPCs, so the new pairs can't get them.
+
 ## Planned
 
 1. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
 2. A mini boss at each starting-zone exit
 3. Attunement slot quests at level 20 and later; attunements for higher levels and ways to discover them
-4. Client patch: item icons and right-click equip for custom items, tooltips for attunements
+4. Class quests for the new race/class pairs (totems, pet taming, Voidwalker, Bear Form)
+5. Client patch: tooltips for attunements (item icons and right-click equip are done in `patch-y.MPQ`)
 
 ## Server-side setting (not in this module)
 
