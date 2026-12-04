@@ -27,6 +27,8 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_13_attunements.sql` | Attunement tables and starter attunements, Attunement Keepers in the capitals |
 | `data/sql/db-world/mod_starter_experience_14_tough_mob_tuning.sql` | Tough mobs: not elite, half the health |
 | `data/sql/db-world/mod_starter_experience_15_attunement_keeper_quest.sql` | The Attunement Keeper follow-up quest and keepers in the first towns |
+| `data/sql/db-world/mod_starter_experience_16_attunement_changes.sql` | Removes Marked Prey and Shadowed Light; Frost Ward procs from Frostbolt |
+| `data/sql/db-world/mod_starter_experience_17_more_attunements.sql` | 25 more starter attunements on other rotation abilities |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
