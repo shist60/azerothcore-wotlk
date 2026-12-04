@@ -20,51 +20,48 @@
 #include "CreatureScript.h"
 #include "DatabaseEnv.h"
 #include "Log.h"
-#include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerScript.h"
-#include "Random.h"
 #include "ScriptedGossip.h"
-#include "SpellInfo.h"
-#include "SpellMgr.h"
 #include "StringFormat.h"
-#include "Timer.h"
-#include "UnitScript.h"
 #include "WorldScript.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <set>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-// Attunements: effects a character unlocks and chooses between at an Attunement Keeper (in the capital cities and the
-// first town of each starting zone). Each attunement watches one ability and, when it deals damage, has a chance to
-// cast another spell, at the highest rank the character's level allows. Attunements are defined in the world table
-// mod_attunement, so adding one is a new row. A character starts with one active slot; each quest listed in
-// mod_attunement_slot_quest adds another once rewarded (up to 3). An attunement is unlocked by rewarding its
-// UnlockQuest, or by a row in the characters table mod_attunement_discovered (for effects found later). Active
-// choices are stored in mod_attunement_active.
+// Attunements: a lasting bonus a character chooses at an Attunement Keeper (in the capital cities and the first town
+// of each starting zone): haste, critical strike chance, or health and mana regeneration. Bonuses are percentages, so
+// they stay just as strong at every level: haste and crit are given as combat rating, recalculated on each level-up to
+// equal the same percentage.
+// Attunements are rows in the world table mod_attunement. Slots are opened by the quests in mod_attunement_slot_quest
+// (slot 1: Prove Your Worth). An attunement is available to everyone with a slot, unless it has a ClassMask, or an
+// UnlockQuest the character has to have rewarded, or is unlocked per character in mod_attunement_discovered.
+// Each character's choices are stored in mod_attunement_active.
 
 namespace
 {
-    enum AttunementTarget : uint8
+    enum AttunementType : uint8
     {
-        ATTUNEMENT_TARGET_VICTIM        = 0, // the enemy the ability hit
-        ATTUNEMENT_TARGET_SELF          = 1,
-        ATTUNEMENT_TARGET_NEARBY_ENEMY  = 2, // another enemy near the player
-        MAX_ATTUNEMENT_TARGET
+        ATTUNEMENT_TYPE_HASTE   = 1, // Value: % haste (melee, ranged and spell)
+        ATTUNEMENT_TYPE_CRIT    = 2, // Value: % critical strike chance (melee, ranged and spell)
+        ATTUNEMENT_TYPE_REGEN   = 3, // Value: % of max health and mana restored every 5 seconds
     };
 
     constexpr uint8 MAX_ATTUNEMENT_SLOTS = 3;
+    constexpr uint32 REGEN_INTERVAL_MS = 5000;
+    constexpr char const* PLAYER_DATA_KEY = "Attunements";
 
     // "The Attunement Keeper" follow-up quests, one per starting zone: completed by choosing an attunement.
     constexpr std::array<uint32, 8> ATTUNEMENT_INTRO_QUESTS =
     {
         9100411, 9100412, 9100413, 9100414, 9100415, 9100416, 9100417, 9100418
     };
-    constexpr float NEARBY_ENEMY_RANGE = 20.0f;
-    constexpr char const* PLAYER_DATA_KEY = "Attunements";
+
+    constexpr std::array<CombatRating, 3> HASTE_RATINGS = { CR_HASTE_MELEE, CR_HASTE_RANGED, CR_HASTE_SPELL };
+    constexpr std::array<CombatRating, 3> CRIT_RATINGS = { CR_CRIT_MELEE, CR_CRIT_RANGED, CR_CRIT_SPELL };
 
     // Gossip menu: senders pick the page, actions the choice.
     constexpr uint32 SENDER_MAIN = 1;
@@ -79,17 +76,14 @@ namespace
         uint32 Id;
         std::string Name;
         std::string Description;
+        AttunementType Type;
+        float Value;
         uint32 ClassMask;
-        uint32 TriggerSpell;
-        float Chance;
-        uint32 CastSpell;
-        AttunementTarget Target;
-        uint32 CooldownMs;
         uint32 UnlockQuest;
     };
 
     std::vector<Attunement> AttunementStore;
-    std::vector<uint32> SlotQuests;
+    std::array<std::vector<uint32>, MAX_ATTUNEMENT_SLOTS> SlotQuests;
 
     Attunement const* GetAttunement(uint32 id)
     {
@@ -107,7 +101,8 @@ namespace
     {
         std::set<uint32> Discovered;
         std::array<uint32, MAX_ATTUNEMENT_SLOTS> Active{};
-        std::unordered_map<uint32, uint32> LastProcTime;
+        std::array<int32, MAX_COMBAT_RATING> AppliedRating{}; // rating currently added, so it can be removed exactly
+        uint32 RegenTimer = 0;
     };
 
     PlayerAttunements* GetPlayerData(Player* player)
@@ -115,22 +110,29 @@ namespace
         return player->CustomData.GetDefault<PlayerAttunements>(PLAYER_DATA_KEY);
     }
 
+    // A slot is open once any of its quests is rewarded; slots open in order.
     uint8 GetSlotCount(Player const* player)
     {
-        uint8 slots = 1;
-        for (uint32 questId : SlotQuests)
-            if (player->GetQuestRewardStatus(questId))
-                ++slots;
+        uint8 slots = 0;
+        for (std::vector<uint32> const& quests : SlotQuests)
+        {
+            bool const open = std::any_of(quests.begin(), quests.end(),
+                [player](uint32 questId) { return player->GetQuestRewardStatus(questId); });
+            if (!open)
+                break;
 
-        return std::min(slots, MAX_ATTUNEMENT_SLOTS);
+            ++slots;
+        }
+
+        return slots;
     }
 
     bool IsAvailableTo(Player const* player, PlayerAttunements const* data, Attunement const& attunement)
     {
-        if (!(attunement.ClassMask & player->getClassMask()))
+        if (attunement.ClassMask && !(attunement.ClassMask & player->getClassMask()))
             return false;
 
-        if (attunement.UnlockQuest && player->GetQuestRewardStatus(attunement.UnlockQuest))
+        if (!attunement.UnlockQuest || player->GetQuestRewardStatus(attunement.UnlockQuest))
             return true;
 
         return data->Discovered.count(attunement.Id) > 0;
@@ -139,10 +141,12 @@ namespace
     void LoadAttunements()
     {
         AttunementStore.clear();
-        SlotQuests.clear();
+        for (std::vector<uint32>& quests : SlotQuests)
+            quests.clear();
 
-        if (QueryResult result = WorldDatabase.Query("SELECT ID, Name, Description, ClassMask, TriggerSpell, Chance, "
-            "CastSpell, Target, Cooldown, UnlockQuest FROM mod_attunement ORDER BY SortOrder, ID"))
+        if (QueryResult result = WorldDatabase.Query(
+            "SELECT ID, Name, Description, Type, Value, ClassMask, UnlockQuest FROM mod_attunement "
+            "ORDER BY SortOrder, ID"))
         {
             do
             {
@@ -151,130 +155,112 @@ namespace
                 attunement.Id = fields[0].Get<uint32>();
                 attunement.Name = fields[1].Get<std::string>();
                 attunement.Description = fields[2].Get<std::string>();
-                attunement.ClassMask = fields[3].Get<uint32>();
-                attunement.TriggerSpell = fields[4].Get<uint32>();
-                attunement.Chance = fields[5].Get<float>();
-                attunement.CastSpell = fields[6].Get<uint32>();
-                uint8 target = fields[7].Get<uint8>();
-                attunement.CooldownMs = fields[8].Get<uint32>();
-                attunement.UnlockQuest = fields[9].Get<uint32>();
+                uint8 const type = fields[3].Get<uint8>();
+                attunement.Value = fields[4].Get<float>();
+                attunement.ClassMask = fields[5].Get<uint32>();
+                attunement.UnlockQuest = fields[6].Get<uint32>();
 
-                if (attunement.Id >= ACTION_CLEAR_SLOT)
+                if (!attunement.Id || attunement.Id >= ACTION_CLEAR_SLOT)
                 {
-                    LOG_ERROR("module", "Attunement {} has an ID of {} or more, skipped.", attunement.Id,
-                        ACTION_CLEAR_SLOT);
+                    LOG_ERROR("module", "Attunement {} has an ID outside 1-{}, skipped.", attunement.Id,
+                        ACTION_CLEAR_SLOT - 1);
                     continue;
                 }
 
-                if (!sSpellMgr->GetSpellInfo(attunement.TriggerSpell) || !sSpellMgr->GetSpellInfo(attunement.CastSpell))
+                if (type < ATTUNEMENT_TYPE_HASTE || type > ATTUNEMENT_TYPE_REGEN)
                 {
-                    LOG_ERROR("module", "Attunement {} ({}) uses a spell that doesn't exist "
-                        "(TriggerSpell {}, CastSpell {}), skipped.", attunement.Id, attunement.Name,
-                        attunement.TriggerSpell, attunement.CastSpell);
+                    LOG_ERROR("module", "Attunement {} ({}) has unknown Type {}, skipped.", attunement.Id,
+                        attunement.Name, type);
                     continue;
                 }
 
-                if (target >= MAX_ATTUNEMENT_TARGET)
-                {
-                    LOG_ERROR("module", "Attunement {} ({}) has unknown Target {}, skipped.", attunement.Id,
-                        attunement.Name, target);
-                    continue;
-                }
-
-                attunement.Target = AttunementTarget(target);
+                attunement.Type = AttunementType(type);
                 AttunementStore.push_back(std::move(attunement));
             } while (result->NextRow());
         }
 
-        if (QueryResult result = WorldDatabase.Query("SELECT QuestID FROM mod_attunement_slot_quest"))
+        uint32 slotQuestCount = 0;
+        if (QueryResult result = WorldDatabase.Query("SELECT Slot, QuestID FROM mod_attunement_slot_quest"))
         {
             do
-                SlotQuests.push_back(result->Fetch()[0].Get<uint32>());
-            while (result->NextRow());
+            {
+                Field* fields = result->Fetch();
+                uint8 const slot = fields[0].Get<uint8>();
+                if (slot < 1 || slot > MAX_ATTUNEMENT_SLOTS)
+                {
+                    LOG_ERROR("module", "mod_attunement_slot_quest has Slot {} (must be 1-{}), skipped.", slot,
+                        MAX_ATTUNEMENT_SLOTS);
+                    continue;
+                }
+
+                SlotQuests[slot - 1].push_back(fields[1].Get<uint32>());
+                ++slotQuestCount;
+            } while (result->NextRow());
         }
 
         LOG_INFO("server.loading", ">> Loaded {} attunements and {} attunement slot quests", AttunementStore.size(),
-            SlotQuests.size());
+            slotQuestCount);
     }
 
-    // The highest rank of a spell available at the player's level, as a class trainer would offer it, so
-    // attunements keep up as the character levels. Spells with a single rank are returned unchanged.
-    uint32 GetRankForLevel(uint32 spellId, uint8 level)
+    void ApplyRating(Player* player, PlayerAttunements* data, CombatRating rating, float percent)
     {
-        SpellInfo const* rank = sSpellMgr->GetSpellInfo(spellId);
-        if (!rank)
-            return spellId;
+        // The rating that gives this percentage at the player's current level.
+        float const percentPerRating = player->GetRatingMultiplier(rating);
+        if (percentPerRating <= 0.0f)
+            return;
 
-        rank = rank->GetFirstRankSpell();
-        while (SpellInfo const* next = rank->GetNextRankSpell())
-        {
-            if (next->SpellLevel > level)
-                break;
-
-            rank = next;
-        }
-
-        return rank->Id;
+        int32 const amount = std::max<int32>(1, int32(std::lround(percent / percentPerRating)));
+        player->ApplyRatingMod(rating, amount, true);
+        data->AppliedRating[rating] += amount;
     }
 
-    void CastAttunement(Player* player, ObjectGuid victimGuid, Attunement const& attunement)
+    void RemoveBonuses(Player* player, PlayerAttunements* data)
     {
-        uint32 const baseSpellId = attunement.CastSpell;
-        AttunementTarget const target = attunement.Target;
-
-        // Cast on the next update rather than in the middle of the damage calculation that triggered it.
-        player->m_Events.AddEventAtOffset([player, victimGuid, baseSpellId, target]()
+        for (uint8 rating = 0; rating < MAX_COMBAT_RATING; ++rating)
         {
-            uint32 const spellId = GetRankForLevel(baseSpellId, player->GetLevel());
-            Unit* victim = ObjectAccessor::GetUnit(*player, victimGuid);
-            switch (target)
+            if (data->AppliedRating[rating])
             {
-                case ATTUNEMENT_TARGET_SELF:
-                    player->CastSpell(player, spellId, true);
-                    break;
-                case ATTUNEMENT_TARGET_VICTIM:
-                    if (victim && victim->IsAlive())
-                        player->CastSpell(victim, spellId, true);
-                    break;
-                case ATTUNEMENT_TARGET_NEARBY_ENEMY:
-                    if (Unit* other = player->SelectNearbyTarget(victim, NEARBY_ENEMY_RANGE))
-                        player->CastSpell(other, spellId, true);
-                    break;
-                default:
-                    break;
+                player->ApplyRatingMod(CombatRating(rating), data->AppliedRating[rating], false);
+                data->AppliedRating[rating] = 0;
             }
-        }, 1ms);
+        }
     }
 
-    void TryProc(Unit* attacker, Unit* victim, SpellInfo const* spellInfo)
+    // Recalculates every rating bonus from the active attunements. Call after any change in choice or level.
+    void RefreshBonuses(Player* player, PlayerAttunements* data)
     {
-        if (!attacker || !victim || !spellInfo || !attacker->IsPlayer())
-            return;
+        RemoveBonuses(player, data);
 
-        Player* player = attacker->ToPlayer();
-        PlayerAttunements* data = player->CustomData.Get<PlayerAttunements>(PLAYER_DATA_KEY);
-        if (!data)
-            return;
-
-        uint32 const triggerId = spellInfo->GetFirstRankSpell()->Id;
         uint8 const slots = GetSlotCount(player);
         for (uint8 slot = 0; slot < slots; ++slot)
         {
             Attunement const* attunement = GetAttunement(data->Active[slot]);
-            if (!attunement || attunement->TriggerSpell != triggerId)
+            if (!attunement)
                 continue;
 
-            uint32 const now = getMSTime();
-            auto lastProc = data->LastProcTime.find(attunement->Id);
-            if (lastProc != data->LastProcTime.end() && getMSTimeDiff(lastProc->second, now) < attunement->CooldownMs)
-                continue;
-
-            if (!roll_chance_f(attunement->Chance))
-                continue;
-
-            data->LastProcTime[attunement->Id] = now;
-            CastAttunement(player, victim->GetGUID(), *attunement);
+            if (attunement->Type == ATTUNEMENT_TYPE_HASTE)
+            {
+                for (CombatRating rating : HASTE_RATINGS)
+                    ApplyRating(player, data, rating, attunement->Value);
+            }
+            else if (attunement->Type == ATTUNEMENT_TYPE_CRIT)
+            {
+                for (CombatRating rating : CRIT_RATINGS)
+                    ApplyRating(player, data, rating, attunement->Value);
+            }
         }
+    }
+
+    float GetRegenPercent(Player* player, PlayerAttunements const* data)
+    {
+        float percent = 0.0f;
+        uint8 const slots = GetSlotCount(player);
+        for (uint8 slot = 0; slot < slots; ++slot)
+            if (Attunement const* attunement = GetAttunement(data->Active[slot]))
+                if (attunement->Type == ATTUNEMENT_TYPE_REGEN)
+                    percent += attunement->Value;
+
+        return percent;
     }
 
     void LoadPlayerAttunements(Player* player)
@@ -310,6 +296,8 @@ namespace
             if (slot >= slots || !attunement || !IsAvailableTo(player, data, *attunement))
                 data->Active[slot] = 0;
         }
+
+        RefreshBonuses(player, data);
     }
 
     void SetActive(Player* player, PlayerAttunements* data, uint8 slot, uint32 attunementId)
@@ -333,6 +321,8 @@ namespace
                 guid, slot, attunementId);
         else
             CharacterDatabase.Execute("DELETE FROM mod_attunement_active WHERE guid = {} AND slot = {}", guid, slot);
+
+        RefreshBonuses(player, data);
     }
 
     void ShowMainMenu(Player* player, Creature* creature)
@@ -344,26 +334,16 @@ namespace
         if (creature->IsQuestGiver())
             player->PrepareQuestMenu(creature->GetGUID());
 
-        bool hasAny = false;
-        for (Attunement const& attunement : AttunementStore)
-        {
-            if (IsAvailableTo(player, data, attunement))
-            {
-                hasAny = true;
-                break;
-            }
-        }
-
-        if (!hasAny)
+        uint8 const slots = GetSlotCount(player);
+        if (!slots)
         {
             AddGossipItemFor(player, GOSSIP_ICON_CHAT,
-                "You haven't unlocked any Attunements yet. Complete Prove Your Worth to earn your first.",
+                "You haven't been attuned yet. Complete Prove Your Worth to earn your first attunement.",
                 SENDER_MAIN, ACTION_CLOSE);
             SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
             return;
         }
 
-        uint8 const slots = GetSlotCount(player);
         for (uint8 slot = 0; slot < MAX_ATTUNEMENT_SLOTS; ++slot)
         {
             if (slot >= slots)
@@ -470,7 +450,8 @@ public:
 class player_attunements : public PlayerScript
 {
 public:
-    player_attunements() : PlayerScript("player_attunements", { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_DELETE }) { }
+    player_attunements() : PlayerScript("player_attunements",
+        { PLAYERHOOK_ON_LOGIN, PLAYERHOOK_ON_DELETE, PLAYERHOOK_ON_LEVEL_CHANGED, PLAYERHOOK_ON_UPDATE }) { }
 
     void OnPlayerLogin(Player* player) override
     {
@@ -482,25 +463,38 @@ public:
         CharacterDatabase.Execute("DELETE FROM mod_attunement_active WHERE guid = {}", guid.GetCounter());
         CharacterDatabase.Execute("DELETE FROM mod_attunement_discovered WHERE guid = {}", guid.GetCounter());
     }
-};
 
-class unit_attunements : public UnitScript
-{
-public:
-    unit_attunements() : UnitScript("unit_attunements", true,
-        { UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK }) { }
-
-    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* spellInfo) override
+    // Rating per percent changes with level, so recalculate to keep the same percentage.
+    void OnPlayerLevelChanged(Player* player, uint8 /*oldLevel*/) override
     {
-        if (damage > 0)
-            TryProc(attacker, target, spellInfo);
+        if (PlayerAttunements* data = player->CustomData.Get<PlayerAttunements>(PLAYER_DATA_KEY))
+            RefreshBonuses(player, data);
     }
 
-    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage,
-        SpellInfo const* spellInfo) override
+    void OnPlayerUpdate(Player* player, uint32 diff) override
     {
-        if (damage > 0)
-            TryProc(attacker, target, spellInfo);
+        PlayerAttunements* data = player->CustomData.Get<PlayerAttunements>(PLAYER_DATA_KEY);
+        if (!data)
+            return;
+
+        data->RegenTimer += diff;
+        if (data->RegenTimer < REGEN_INTERVAL_MS)
+            return;
+
+        data->RegenTimer = 0;
+        if (!player->IsAlive())
+            return;
+
+        float const percent = GetRegenPercent(player, data);
+        if (percent <= 0.0f)
+            return;
+
+        if (player->GetHealth() < player->GetMaxHealth())
+            player->ModifyHealth(int32(player->GetMaxHealth() * percent / 100.0f));
+
+        uint32 const maxMana = player->GetMaxPower(POWER_MANA);
+        if (maxMana && player->GetPower(POWER_MANA) < maxMana)
+            player->ModifyPower(POWER_MANA, int32(maxMana * percent / 100.0f));
     }
 };
 
@@ -509,7 +503,6 @@ class world_attunements : public WorldScript
 public:
     world_attunements() : WorldScript("world_attunements", { WORLDHOOK_ON_STARTUP }) { }
 
-    // Spells are only loaded by now, so attunements can be checked against them.
     void OnStartup() override
     {
         LoadAttunements();
@@ -520,6 +513,5 @@ void AddSC_attunements()
 {
     new npc_attunement_keeper();
     new player_attunements();
-    new unit_attunements();
     new world_attunements();
 }

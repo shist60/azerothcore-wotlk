@@ -14,7 +14,7 @@ Custom starting-zone changes for this server.
 | File | What it does |
 |---|---|
 | `src/player_starting_professions.cpp` | Teaches the Apprentice professions on a character's first login |
-| `src/attunements.cpp` | Attunements: the Attunement Keeper menu, saving each character's choices, and the procs |
+| `src/attunements.cpp` | Attunements: the Attunement Keeper menu, saving each character's choices, and the bonuses |
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
 | `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
@@ -28,7 +28,9 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_14_tough_mob_tuning.sql` | Tough mobs: not elite, half the health |
 | `data/sql/db-world/mod_starter_experience_15_attunement_keeper_quest.sql` | The Attunement Keeper follow-up quest and keepers in the first towns |
 | `data/sql/db-world/mod_starter_experience_16_attunement_changes.sql` | Removes Marked Prey and Shadowed Light; Frost Ward procs from Frostbolt |
-| `data/sql/db-world/mod_starter_experience_17_more_attunements.sql` | 25 more starter attunements on other rotation abilities |
+| `data/sql/db-world/mod_starter_experience_17_more_attunements.sql` | 25 more starter attunements on other rotation abilities (replaced by 18) |
+| `data/sql/db-world/mod_starter_experience_18_attunement_bonuses.sql` | Attunements reworked: haste, crit or regeneration, the same strength at every level |
+| `data/sql/db-characters/mod_starter_experience_02_reset_attunements.sql` | Clears characters' old attunement choices |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -53,14 +55,21 @@ Completing it also unlocks that class's starter Attunements.
 
 ## Attunements
 
-Effects a character unlocks and switches between, for free, at an Attunement Keeper beside the innkeeper in each
-capital (Stormwind, Ironforge, Darnassus, The Exodar, Orgrimmar, Undercity, Thunder Bluff, Silvermoon) and in each
-starting zone's first town (Goldshire, Kharanos, Dolanaar, Azure Watch, Razor Hill, Brill, Bloodhoof Village,
-Falconwing Square). After Prove Your Worth, the Trial Warden gives The Attunement Keeper: go to the keeper in the next
-town and choose your first attunement. Each one
-watches an ability and has a chance, when it deals damage, to cast another spell. Characters start with 1 slot; quests
-listed in `mod_attunement_slot_quest` add more (up to 3). Attunements are rows in `mod_attunement`; see the comments
-in file 13 for the columns.
+A lasting bonus each character chooses, for free, at an Attunement Keeper beside the innkeeper in each capital
+(Stormwind, Ironforge, Darnassus, The Exodar, Orgrimmar, Undercity, Thunder Bluff, Silvermoon) and in each starting
+zone's first town (Goldshire, Kharanos, Dolanaar, Azure Watch, Razor Hill, Brill, Bloodhoof Village, Falconwing
+Square). After Prove Your Worth, the Trial Warden gives The Attunement Keeper: go to the keeper in the next town and
+choose your first attunement.
+
+| Attunement | Bonus |
+|---|---|
+| Swiftness | 5% haste (melee, ranged and spell) |
+| Precision | 5% critical strike chance (melee, ranged and spell) |
+| Renewal | 2% of max health and mana every 5 seconds |
+
+Bonuses are percentages, so they stay the same strength at every level: haste and crit are added as combat rating and
+recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3 open with quests listed in
+`mod_attunement_slot_quest`. Attunements are rows in `mod_attunement` (see file 18 for the columns).
 
 ### Rewards
 
