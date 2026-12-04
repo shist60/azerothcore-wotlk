@@ -18,14 +18,14 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
 | `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
 | `data/sql/db-world/mod_starter_experience_07_skinnable_starting_beasts.sql` | Makes the level 1-4 starting-zone beasts skinnable |
+| `data/sql/db-world/mod_starter_experience_08_starting_copper_veins.sql` | 6 Copper Veins in each starting zone (gameobject guids 9100201-9100248) |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
 
 ## Planned
 
-1. Copper and tin nodes in every starting zone
-2. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
-3. A mini boss at each starting-zone exit
+1. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
+2. A mini boss at each starting-zone exit
 
 ## Server-side setting (not in this module)
 
