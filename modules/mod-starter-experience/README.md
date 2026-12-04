@@ -14,7 +14,7 @@ Custom starting-zone changes for this server.
 | File | What it does |
 |---|---|
 | `src/player_starting_professions.cpp` | Teaches the Apprentice professions on a character's first login |
-| `src/item_worthy_rewards.cpp` | The Prove Your Worth rewards' 15% ability damage bonus |
+| `src/attunements.cpp` | Attunements: the Attunement Keeper menu, saving each character's choices, and the procs |
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
 | `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
@@ -24,13 +24,16 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_10_worthy_rewards.sql` | Prove Your Worth reward items (first version) |
 | `data/sql/db-world/mod_starter_experience_11_worthy_weapons.sql` | Prove Your Worth rewards as weapons every race of the class can use |
 | `data/sql/db-world/mod_starter_experience_12_prove_your_worth.sql` | Prove Your Worth: Trial Wardens, tough mobs, the head quest item and the class quests |
+| `data/sql/db-world/mod_starter_experience_13_attunements.sql` | Attunement tables and starter attunements, Attunement Keepers in the capitals |
+| `data/sql/db-world/mod_starter_experience_14_tough_mob_tuning.sql` | Tough mobs: not elite, half the health |
+| `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
 
 ## Prove Your Worth
 
 A Trial Warden beside each starting zone's first quest giver offers Prove Your Worth (level 3+): kill the zone's tough
-mob, a level 5 elite, and bring back the Head of a Worthy Foe. The reward depends on class (table below).
+mob, a level 5 named enemy (1.25x health, 1.5x damage), and bring back the Head of a Worthy Foe. The reward depends on class (table below).
 
 | Zone | Trial Warden | Tough mob | Where |
 |---|---|---|---|
@@ -43,9 +46,19 @@ mob, a level 5 elite, and bring back the Head of a Worthy Foe. The reward depend
 | Camp Narache | Warden Hakota Stormhoof | Gnashpaw, Palemane Packleader | Among the Palemane gnolls |
 | Sunstrider Isle | Warden Saelis Dawnblade | Lumivar, Unbound Wraith | Among the Arcane Wraiths |
 
+Completing it also unlocks that class's starter Attunements.
+
+## Attunements
+
+Effects a character unlocks and switches between, for free, at an Attunement Keeper beside the innkeeper in each
+capital (Stormwind, Ironforge, Darnassus, The Exodar, Orgrimmar, Undercity, Thunder Bluff, Silvermoon). Each one
+watches an ability and has a chance, when it deals damage, to cast another spell. Characters start with 1 slot; quests
+listed in `mod_attunement_slot_quest` add more (up to 3). Attunements are rows in `mod_attunement`; see the comments
+in file 13 for the columns.
+
 ### Rewards
 
-| Class | Item | Boosts (+15% damage) |
+| Class | Item | Starting ability |
 |---|---|---|
 | Warrior | Greatsword of the Worthy (9100011), two-handed sword | Heroic Strike |
 | Paladin | Claymore of the Worthy (9100012), two-handed sword | Seal of Righteousness |
@@ -61,6 +74,8 @@ mob, a level 5 elite, and bring back the Head of a Worthy Foe. The reward depend
 
 1. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
 2. A mini boss at each starting-zone exit
+3. Attunement slot quests at level 20 and later; attunements for higher levels and ways to discover them
+4. Client patch: item icons and right-click equip for custom items, tooltips for attunements
 
 ## Server-side setting (not in this module)
 
