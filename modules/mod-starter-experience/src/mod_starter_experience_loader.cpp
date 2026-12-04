@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-void AddSC_item_trainer_tome();
+void AddSC_player_starting_professions();
 
 void Addmod_starter_experienceScripts()
 {
-    AddSC_item_trainer_tome();
+    AddSC_player_starting_professions();
 }
