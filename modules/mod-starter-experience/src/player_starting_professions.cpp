@@ -19,26 +19,21 @@
 #include "PlayerScript.h"
 #include <array>
 
-// Every new character starts with all 11 primary professions at Apprentice (skill cap 75). Fishing, Cooking and
-// First Aid are left out. Professions are taught on first login rather than through playercreateinfo_spell_custom
-// because a profession rank is granted by casting it, which needs the character to be in the world.
-// MaxPrimaryTradeSkill must be 11 in worldserver.conf, or the professions use up the character's profession slots.
+// Every new character starts with the gear-crafting professions and the gathering professions that feed them, at
+// Apprentice (skill cap 75): Blacksmithing, Leatherworking, Tailoring, Mining and Skinning. Professions are taught on
+// first login rather than through playercreateinfo_spell_custom because a profession rank is granted by casting it,
+// which needs the character to be in the world. MaxPrimaryTradeSkill must be at least 5 in worldserver.conf, or the
+// professions use up the character's profession slots.
 
 namespace
 {
-    constexpr std::array<uint32, 11> ApprenticeProfessionSpells =
+    constexpr std::array<uint32, 5> ApprenticeProfessionSpells =
     {{
-        2259,  // Alchemy
-        2018,  // Blacksmithing
-        7411,  // Enchanting
-        4036,  // Engineering
-        2366,  // Herbalism
-        45357, // Inscription
-        25229, // Jewelcrafting
-        2108,  // Leatherworking
-        2575,  // Mining
-        8613,  // Skinning
-        3908,  // Tailoring
+        2018, // Blacksmithing
+        2108, // Leatherworking
+        2575, // Mining
+        8613, // Skinning
+        3908, // Tailoring
     }};
 }
 

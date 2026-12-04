@@ -4,10 +4,10 @@ Custom starting-zone changes for this server.
 
 ## What new characters get
 
-- All 11 primary professions at Apprentice (skill cap 75), taught on first login. Fishing, Cooking and First Aid
-  are not included. Recipes still come from trainers.
-- In their bags: the Adventurer's Multitool (item 9100002, works as Mining Pick, Skinning Knife, Blacksmith Hammer
-  and Arclight Spanner), a Runed Copper Rod, a Jeweler's Kit and a Virtuoso Inking Set.
+- Blacksmithing, Leatherworking, Tailoring, Mining and Skinning at Apprentice (skill cap 75), taught on first login.
+  Recipes still come from trainers. Other professions can be learned from trainers as usual.
+- In their bags: the Adventurer's Multitool (item 9100002), which works as Mining Pick, Skinning Knife and
+  Blacksmith Hammer.
 
 ## Contents
 
@@ -16,19 +16,21 @@ Custom starting-zone changes for this server.
 | `src/player_starting_professions.cpp` | Teaches the Apprentice professions on a character's first login |
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
+| `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
+| `data/sql/db-world/mod_starter_experience_07_skinnable_starting_beasts.sql` | Makes the level 1-4 starting-zone beasts skinnable |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
 
 ## Planned
 
-1. Gathering nodes (copper, tin, herbs) in every starting zone
+1. Copper and tin nodes in every starting zone
 2. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
 3. A mini boss at each starting-zone exit
 
 ## Server-side setting (not in this module)
 
-Set `MaxPrimaryTradeSkill = 11` in `worldserver.conf`. Otherwise the starting professions use up all of a
-character's profession slots.
+Set `MaxPrimaryTradeSkill` in `worldserver.conf` above 5 (for example 11) so characters can learn more professions on
+top of the 5 they start with.
 
 ## Applying
 
