@@ -38,12 +38,13 @@
 #include <unordered_map>
 #include <vector>
 
-// Attunements: effects a character unlocks and chooses between at an Attunement Keeper in the capital cities.
-// Each attunement watches one ability and, when it deals damage, has a chance to cast another spell. Attunements
-// are defined in the world table mod_attunement, so adding one is a new row. A character starts with one active
-// slot; each quest listed in mod_attunement_slot_quest adds another once rewarded (up to 3).
-// An attunement is unlocked by rewarding its UnlockQuest, or by a row in the characters table
-// mod_attunement_discovered (for effects found later). Active choices are stored in mod_attunement_active.
+// Attunements: effects a character unlocks and chooses between at an Attunement Keeper (in the capital cities and the
+// first town of each starting zone). Each attunement watches one ability and, when it deals damage, has a chance to
+// cast another spell, at the highest rank the character's level allows. Attunements are defined in the world table
+// mod_attunement, so adding one is a new row. A character starts with one active slot; each quest listed in
+// mod_attunement_slot_quest adds another once rewarded (up to 3). An attunement is unlocked by rewarding its
+// UnlockQuest, or by a row in the characters table mod_attunement_discovered (for effects found later). Active
+// choices are stored in mod_attunement_active.
 
 namespace
 {
@@ -56,6 +57,12 @@ namespace
     };
 
     constexpr uint8 MAX_ATTUNEMENT_SLOTS = 3;
+
+    // "The Attunement Keeper" follow-up quests, one per starting zone: completed by choosing an attunement.
+    constexpr std::array<uint32, 8> ATTUNEMENT_INTRO_QUESTS =
+    {
+        9100411, 9100412, 9100413, 9100414, 9100415, 9100416, 9100417, 9100418
+    };
     constexpr float NEARBY_ENEMY_RANGE = 20.0f;
     constexpr char const* PLAYER_DATA_KEY = "Attunements";
 
@@ -190,14 +197,35 @@ namespace
             SlotQuests.size());
     }
 
+    // The highest rank of a spell available at the player's level, as a class trainer would offer it, so
+    // attunements keep up as the character levels. Spells with a single rank are returned unchanged.
+    uint32 GetRankForLevel(uint32 spellId, uint8 level)
+    {
+        SpellInfo const* rank = sSpellMgr->GetSpellInfo(spellId);
+        if (!rank)
+            return spellId;
+
+        rank = rank->GetFirstRankSpell();
+        while (SpellInfo const* next = rank->GetNextRankSpell())
+        {
+            if (next->SpellLevel > level)
+                break;
+
+            rank = next;
+        }
+
+        return rank->Id;
+    }
+
     void CastAttunement(Player* player, ObjectGuid victimGuid, Attunement const& attunement)
     {
-        uint32 const spellId = attunement.CastSpell;
+        uint32 const baseSpellId = attunement.CastSpell;
         AttunementTarget const target = attunement.Target;
 
         // Cast on the next update rather than in the middle of the damage calculation that triggered it.
-        player->m_Events.AddEventAtOffset([player, victimGuid, spellId, target]()
+        player->m_Events.AddEventAtOffset([player, victimGuid, baseSpellId, target]()
         {
+            uint32 const spellId = GetRankForLevel(baseSpellId, player->GetLevel());
             Unit* victim = ObjectAccessor::GetUnit(*player, victimGuid);
             switch (target)
             {
@@ -312,6 +340,10 @@ namespace
         PlayerAttunements* data = GetPlayerData(player);
         ClearGossipMenuFor(player);
 
+        // Keepers also give and take the "The Attunement Keeper" quests.
+        if (creature->IsQuestGiver())
+            player->PrepareQuestMenu(creature->GetGUID());
+
         bool hasAny = false;
         for (Attunement const& attunement : AttunementStore)
         {
@@ -423,6 +455,10 @@ public:
             {
                 SetActive(player, data, slot, attunement->Id);
                 chat.SendSysMessage(Acore::StringFormat("Attunement slot {}: {}.", slot + 1, attunement->Name));
+
+                for (uint32 questId : ATTUNEMENT_INTRO_QUESTS)
+                    if (player->GetQuestStatus(questId) == QUEST_STATUS_INCOMPLETE)
+                        player->AreaExploredOrEventHappens(questId);
             }
         }
 
