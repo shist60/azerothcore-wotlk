@@ -14,13 +14,48 @@ Custom starting-zone changes for this server.
 | File | What it does |
 |---|---|
 | `src/player_starting_professions.cpp` | Teaches the Apprentice professions on a character's first login |
+| `src/item_worthy_rewards.cpp` | The Prove Your Worth rewards' 15% ability damage bonus |
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
 | `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
 | `data/sql/db-world/mod_starter_experience_07_skinnable_starting_beasts.sql` | Makes the level 1-4 starting-zone beasts skinnable |
 | `data/sql/db-world/mod_starter_experience_08_starting_copper_veins.sql` | 6 Copper Veins in each starting zone (gameobject guids 9100201-9100248) |
+| `data/sql/db-world/mod_starter_experience_09_starting_linen.sql` | Linen Cloth (30%) from the enemy mobs of every starting zone |
+| `data/sql/db-world/mod_starter_experience_10_worthy_rewards.sql` | Prove Your Worth reward items (first version) |
+| `data/sql/db-world/mod_starter_experience_11_worthy_weapons.sql` | Prove Your Worth rewards as weapons every race of the class can use |
+| `data/sql/db-world/mod_starter_experience_12_prove_your_worth.sql` | Prove Your Worth: Trial Wardens, tough mobs, the head quest item and the class quests |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
+
+## Prove Your Worth
+
+A Trial Warden beside each starting zone's first quest giver offers Prove Your Worth (level 3+): kill the zone's tough
+mob, a level 5 elite, and bring back the Head of a Worthy Foe. The reward depends on class (table below).
+
+| Zone | Trial Warden | Tough mob | Where |
+|---|---|---|---|
+| Northshire Valley | Warden Aldric Hale | Mulvane the Bruiser, Defias Enforcer | Among the Defias Thugs |
+| Coldridge Valley | Warden Brenna Coalbeard | Gruk Stonejaw, Rockjaw Bruiser | Among the Burly Rockjaw Troggs |
+| Shadowglen | Warden Ilyara Moonshade | Thornhide, Grell Elder | Among the Grell |
+| Ammen Vale | Warden Tavaar | Blightfeather, Mutated Elder | Among the Mutated Owlkin |
+| Valley of Trials | Warden Grokka | Felgrin the Vile, Burning Familiar | Among the Vile Familiars |
+| Deathknell | Warden Ezra Vane | Boneguard Varek, Risen Champion | Among the Rattlecage Skeletons |
+| Camp Narache | Warden Hakota Stormhoof | Gnashpaw, Palemane Packleader | Among the Palemane gnolls |
+| Sunstrider Isle | Warden Saelis Dawnblade | Lumivar, Unbound Wraith | Among the Arcane Wraiths |
+
+### Rewards
+
+| Class | Item | Boosts (+15% damage) |
+|---|---|---|
+| Warrior | Greatsword of the Worthy (9100011), two-handed sword | Heroic Strike |
+| Paladin | Claymore of the Worthy (9100012), two-handed sword | Seal of Righteousness |
+| Hunter | Choice: Longbow (9100013), Rifle (9100020) or Crossbow (9100021) of the Worthy | Serpent Sting |
+| Rogue | Fang of the Worthy (9100014), dagger | Sinister Strike |
+| Priest | Crook of the Worthy (9100015), staff | Smite |
+| Shaman | Choice: Totemstaff of the Worthy (9100022) or Ward of the Worthy (9100016), shield | Lightning Bolt |
+| Mage | Staff of the Worthy (9100017) | Fireball |
+| Warlock | Dreadstaff of the Worthy (9100018) | Shadow Bolt |
+| Druid | Oakstaff of the Worthy (9100019) | Wrath |
 
 ## Planned
 

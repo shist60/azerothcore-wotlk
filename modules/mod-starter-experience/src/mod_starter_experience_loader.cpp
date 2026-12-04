@@ -16,8 +16,10 @@
  */
 
 void AddSC_player_starting_professions();
+void AddSC_unit_worthy_rewards();
 
 void Addmod_starter_experienceScripts()
 {
     AddSC_player_starting_professions();
+    AddSC_unit_worthy_rewards();
 }
