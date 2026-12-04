@@ -8,12 +8,13 @@ Custom starting-zone changes for this server.
 |---|---|
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training in all professions at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_03_trainer_tome.sql` | Trainer's Tome item (9100001), its invisible trainers (creatures 9100101-9100131), and the tome in every new character's bags |
+| `data/sql/db-world/mod_starter_experience_04_trainer_tome_model.sql` | Gives the tome's trainers a body shrunk to 1% (the client won't open a trainer with the invisible model) |
 | `src/item_trainer_tome.cpp` | Trainer's Tome menu: summons the chosen invisible trainer and opens its training window |
 
 ## Trainer's Tome
 
 Right-click the tome to pick your class trainer or any profession trainer. It works anywhere, at any level.
-An invisible trainer that only you can see follows you for 5 minutes, or until you pick another one.
+A tiny trainer that only you can see follows you for 5 minutes, or until you pick another one.
 Existing characters can get the tome with `.additem 9100001`.
 
 ## Planned

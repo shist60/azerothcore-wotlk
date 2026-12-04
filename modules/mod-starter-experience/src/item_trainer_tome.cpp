@@ -122,8 +122,10 @@ namespace
         trainer->GetMotionMaster()->MoveFollow(player, 0.0f, 0.0f);
         LOG_INFO("module", "Trainer's Tome: summoned trainer {} for {}", entry, player->GetName());
 
-        // Give the client time to learn about the new trainer (it hears about nearby objects about once a
-        // second) before sending it the training list.
+        // The client ignores a training list from a creature it doesn't know about yet, and normally only
+        // hears about new nearby objects on the next periodic visibility update. Tell it about the trainer now.
+        player->UpdateVisibilityOf(trainer);
+
         ObjectGuid const playerGuid = player->GetGUID();
         trainer->m_Events.AddEventAtOffset([trainer, playerGuid]()
         {
@@ -132,7 +134,7 @@ namespace
                 LOG_INFO("module", "Trainer's Tome: opening trainer {} for {}", trainer->GetEntry(), owner->GetName());
                 owner->GetSession()->SendTrainerList(trainer);
             }
-        }, 1500ms);
+        }, 500ms);
     }
 }
 
