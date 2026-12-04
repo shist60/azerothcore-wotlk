@@ -19,13 +19,11 @@
 #include "GossipDef.h"
 #include "Item.h"
 #include "ItemScript.h"
+#include "Log.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedGossip.h"
-#include "Spell.h"
-#include "SpellInfo.h"
-#include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "WorldSession.h"
 #include <array>
@@ -37,9 +35,6 @@
 
 namespace
 {
-    // Spell 483 only makes the item usable in the client; it is never cast.
-    constexpr uint32 SPELL_TOME_USE = 483;
-
     // Class trainers are entry 9100120 + class id.
     constexpr uint32 CLASS_TRAINER_ENTRY_BASE = 9100120;
 
@@ -115,18 +110,29 @@ namespace
             player->GetPositionZ(), player->GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, TRAINER_LIFETIME_MS,
             nullptr, true);
         if (!trainer)
+        {
+            LOG_ERROR("module", "Trainer's Tome: could not summon trainer {} for {}", entry, player->GetName());
             return;
+        }
+
+        // The client may refuse to open a trainer it can't select. Only this player can see it anyway.
+        trainer->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
 
         data->TrainerGuid = trainer->GetGUID();
         trainer->GetMotionMaster()->MoveFollow(player, 0.0f, 0.0f);
+        LOG_INFO("module", "Trainer's Tome: summoned trainer {} for {}", entry, player->GetName());
 
-        // Give the client a moment to learn about the new trainer before sending it the training list.
+        // Give the client time to learn about the new trainer (it hears about nearby objects about once a
+        // second) before sending it the training list.
         ObjectGuid const playerGuid = player->GetGUID();
         trainer->m_Events.AddEventAtOffset([trainer, playerGuid]()
         {
             if (Player* owner = ObjectAccessor::GetPlayer(*trainer, playerGuid))
+            {
+                LOG_INFO("module", "Trainer's Tome: opening trainer {} for {}", trainer->GetEntry(), owner->GetName());
                 owner->GetSession()->SendTrainerList(trainer);
-        }, 500ms);
+            }
+        }, 1500ms);
     }
 }
 
@@ -137,9 +143,9 @@ public:
 
     bool OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/) override
     {
-        // Release the item in the client without an error, since its spell is never cast.
-        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_TOME_USE))
-            Spell::SendCastResult(player, spellInfo, 1, SPELL_FAILED_DONT_REPORT);
+        // Release the item in the client without an error: its spell (483, only there so the client lets
+        // the item be used) is never cast. This is how the core itself releases an item it won't cast.
+        player->SendEquipError(EQUIP_ERR_NONE, item, nullptr);
 
         ClearGossipMenuFor(player);
 
