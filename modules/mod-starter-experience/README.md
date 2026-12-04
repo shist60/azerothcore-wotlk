@@ -30,6 +30,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-characters/mod_starter_experience_02_reset_attunements.sql` | Clears characters' old attunement choices |
 | `data/sql/db-world/mod_starter_experience_19_trim_starting_zones.sql` | Removes the starting-zone Copper Veins; Swiftness and Precision 10%, Renewal 5% |
 | `data/sql/db-world/mod_starter_experience_20_all_races_all_classes.sql` | Every class for every race: start locations, action bars, skills, outfits, extra class trainers |
+| `data/sql/db-world/mod_starter_experience_21_class_quests_all_races.sql` | Opens class quests to the new race/class pairs; local Call of Earth replicas |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -98,16 +99,33 @@ new race/class pairs there); file 20 does the server side:
 - Class trainers: each starting area gets a trainer for every class it doesn't already train (26 in all), in a line
   just behind its Trial Warden. They teach the full class list.
 
-Not handled yet: class quests (shaman totems, hunter pet taming, warlock Voidwalker, druid Bear Form) start from
-race-specific NPCs, so the new pairs can't get them.
+### Class quests (file 21)
+
+Some abilities only come from class quests, and each quest version is limited to certain races. File 21 adds the new
+races to one version per ability, on their own faction and as close to their start as possible:
+
+| Ability | New races and where they go |
+|---|---|
+| Earth Totem (shaman, 4) | Human, Dwarf, Gnome, Night Elf, Undead, Blood Elf: Spirit of Earth behind the Shaman Trainer in their starting area (replica quest: slay 6 local enemies) |
+| Fire Totem (shaman, 10) | Already open to every race of each faction |
+| Water and Air Totems (shaman, 20 and 30) | Alliance races: Farseer Nobundo's chain in The Exodar. Undead and Blood Elf were already open |
+| Taming the Beast (hunter, 10) | Human and Gnome: Grif Wildheart, Kharanos. Undead: Lieutenant Dawnrunner, Eversong Woods |
+| Voidwalker (warlock, 10) | Tauren and Troll: Gan'rul Bloodeye, Orgrimmar. Others were already open |
+| Dreadsteed (warlock, 60) | Opened to every warlock race |
+| Bear Form (druid, 10) | Alliance races: Mathrengyl Bearwalker, Darnassus. Horde races: Turak Runetotem, Thunder Bluff |
+| Redemption (paladin, 12) | Horde races: Knight-Lord Bloodvalor, Silvermoon. Night Elf: Jol, Azuremyst Isle. Gnome: Tiza Battleforge, Ironforge |
+| Charger (paladin, 60) | Horde races: Lord Solanar Bloodwrath, Silvermoon. Night Elf and Gnome: Lord Grayson Shadowbreaker, Stormwind |
+
+Already open to everyone, so nothing to change: Succubus, Felhunter, Felsteed, Infernal and Doomguard (warlock),
+Power over Poison (druid), Defensive and Berserker Stance (warrior), Poisons (rogue). Paladin warhorses and Aquatic
+Form are taught by trainers.
 
 ## Planned
 
 1. Buffed starter crafted gear (stats, green quality, level 1, equip effects)
 2. A mini boss at each starting-zone exit
 3. Attunement slot quests at level 20 and later; attunements for higher levels and ways to discover them
-4. Class quests for the new race/class pairs (totems, pet taming, Voidwalker, Bear Form)
-5. Client patch: tooltips for attunements (item icons and right-click equip are done in `patch-y.MPQ`)
+4. Client patch: tooltips for attunements (item icons and right-click equip are done in `patch-y.MPQ`)
 
 ## Server-side setting (not in this module)
 
