@@ -15,11 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-void AddSC_player_starting_professions();
 void AddSC_attunements();
 
 void Addmod_starter_experienceScripts()
 {
-    AddSC_player_starting_professions();
     AddSC_attunements();
 }

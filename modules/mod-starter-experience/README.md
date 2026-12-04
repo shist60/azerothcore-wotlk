@@ -4,8 +4,6 @@ Custom starting-zone changes for this server.
 
 ## What new characters get
 
-- Blacksmithing, Leatherworking, Tailoring, Mining and Skinning at Apprentice (skill cap 75), taught on first login.
-  Recipes still come from trainers. Other professions can be learned from trainers as usual.
 - In their bags: the Adventurer's Multitool (item 9100002), which works as Mining Pick, Skinning Knife and
   Blacksmith Hammer.
 
@@ -13,13 +11,12 @@ Custom starting-zone changes for this server.
 
 | File | What it does |
 |---|---|
-| `src/player_starting_professions.cpp` | Teaches the Apprentice professions on a character's first login |
 | `src/attunements.cpp` | Attunements: the Attunement Keeper menu, saving each character's choices, and the bonuses |
 | `data/sql/db-world/mod_starter_experience_01_profession_level.sql` | Apprentice training at level 1 (was 5) |
 | `data/sql/db-world/mod_starter_experience_05_starting_tools.sql` | Adventurer's Multitool and the starting tools; removes the old Trainer's Tome |
 | `data/sql/db-world/mod_starter_experience_06_trim_starting_tools.sql` | Drops the Enchanting, Jewelcrafting and Inscription tools; removes the multitool's use effect |
 | `data/sql/db-world/mod_starter_experience_07_skinnable_starting_beasts.sql` | Makes the level 1-4 starting-zone beasts skinnable |
-| `data/sql/db-world/mod_starter_experience_08_starting_copper_veins.sql` | 6 Copper Veins in each starting zone (gameobject guids 9100201-9100248) |
+| `data/sql/db-world/mod_starter_experience_08_starting_copper_veins.sql` | 6 Copper Veins in each starting zone (removed by 19) |
 | `data/sql/db-world/mod_starter_experience_09_starting_linen.sql` | Linen Cloth (30%) from the enemy mobs of every starting zone |
 | `data/sql/db-world/mod_starter_experience_10_worthy_rewards.sql` | Prove Your Worth reward items (first version) |
 | `data/sql/db-world/mod_starter_experience_11_worthy_weapons.sql` | Prove Your Worth rewards as weapons every race of the class can use |
@@ -31,6 +28,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_17_more_attunements.sql` | 25 more starter attunements on other rotation abilities (replaced by 18) |
 | `data/sql/db-world/mod_starter_experience_18_attunement_bonuses.sql` | Attunements reworked: haste, crit or regeneration, the same strength at every level |
 | `data/sql/db-characters/mod_starter_experience_02_reset_attunements.sql` | Clears characters' old attunement choices |
+| `data/sql/db-world/mod_starter_experience_19_trim_starting_zones.sql` | Removes the starting-zone Copper Veins; Swiftness and Precision 10%, Renewal 5% |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -63,9 +61,9 @@ choose your first attunement.
 
 | Attunement | Bonus |
 |---|---|
-| Swiftness | 5% haste (melee, ranged and spell) |
-| Precision | 5% critical strike chance (melee, ranged and spell) |
-| Renewal | 2% of max health and mana every 5 seconds |
+| Swiftness | 10% haste (melee, ranged and spell) |
+| Precision | 10% critical strike chance (melee, ranged and spell) |
+| Renewal | 5% of max health and mana every 5 seconds |
 
 Bonuses are percentages, so they stay the same strength at every level: haste and crit are added as combat rating and
 recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3 open with quests listed in
@@ -94,8 +92,7 @@ recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3
 
 ## Server-side setting (not in this module)
 
-Set `MaxPrimaryTradeSkill` in `worldserver.conf` above 5 (for example 11) so characters can learn more professions on
-top of the 5 they start with.
+`MaxPrimaryTradeSkill` in `worldserver.conf` sets how many primary professions a character can learn (11 = all).
 
 ## Applying
 
