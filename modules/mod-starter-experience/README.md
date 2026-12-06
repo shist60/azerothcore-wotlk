@@ -40,6 +40,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_27_elemental_attunements.sql` | Elemental Attunement quest, auction house keepers, three elementals, Lightning/Fire/Frost attunements |
 | `data/sql/db-world/mod_starter_experience_28_elemental_slot_and_quest_markers.sql` | Elemental slot 2, Lightning/Fire values, elemental spawns, map markers for all module quests |
 | `data/sql/db-world/mod_starter_experience_29_fix_elemental_spells.sql` | Fixes Frozen (needed an already-frozen target) and facing checks on the elemental spells |
+| `data/sql/db-world/mod_starter_experience_30_stronger_attunements_lone_wolf.sql` | Swiftness and Precision 20%, Renewal 15%, matching buff tooltips |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -72,9 +73,9 @@ choose your first attunement.
 
 | Attunement | Bonus |
 |---|---|
-| Swiftness | 10% haste (melee, ranged and spell) |
-| Precision | 10% critical strike chance (melee, ranged and spell) |
-| Renewal | 5% of max health and mana every 5 seconds |
+| Swiftness | 20% haste (melee, ranged and spell) |
+| Precision | 20% critical strike chance (melee, ranged and spell) |
+| Renewal | 15% of max health and mana every 5 seconds |
 
 Bonuses are percentages, so they stay the same strength at every level: haste and crit are added as combat rating and
 recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3 open with quests listed in
@@ -135,7 +136,7 @@ Form are taught by trainers.
 their pets and totems. Values are constants at the top of the file.
 
 **Lone Wolf**, per empty party slot (party members elsewhere count as empty; solo is 4 empty slots):
-+10% damage done, +10% healing done, 7.5% less damage taken from enemies. Solo: +40%, +40%, -30%.
++10% damage done, +10% healing done, 15% less damage taken from enemies. Solo: +40%, +40%, -60%.
 
 **Momentum**: each kill adds a stack, up to 10. Each stack is +3% damage and healing done (+30% at 10 stacks).
 Stacks hold for 60 seconds after the last kill, then one falls off every 20 seconds. Momentum holds while sitting

@@ -45,7 +45,7 @@ namespace
     // Lone Wolf, per empty party slot.
     constexpr float LONE_WOLF_DAMAGE_DONE_PCT = 10.0f;
     constexpr float LONE_WOLF_HEALING_DONE_PCT = 10.0f;
-    constexpr float LONE_WOLF_DAMAGE_TAKEN_PCT = 7.5f; // reduction
+    constexpr float LONE_WOLF_DAMAGE_TAKEN_PCT = 15.0f; // reduction (60% solo)
     constexpr uint8 DUNGEON_PARTY_SIZE = 5;
 
     // Momentum, per stack.
