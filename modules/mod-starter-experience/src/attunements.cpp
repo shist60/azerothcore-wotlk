@@ -28,6 +28,7 @@
 #include "PlayerScript.h"
 #include "Random.h"
 #include "ScriptedGossip.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "StringFormat.h"
 #include "UnitScript.h"
@@ -395,11 +396,21 @@ namespace
         }
     }
 
+    // Searing Flames on every hit. Burning is only (re)applied when the target isn't already burning harder, so a
+    // weak hit can't replace a strong burn or keep resetting its timer.
     void DoFire(Player* player, Unit* target, uint32 damage, float percent)
     {
         CastWithAmount(player, target, SPELL_SEARING_FLAMES, int32(damage * percent / 100.0f));
-        if (target->IsAlive())
-            CastWithAmount(player, target, SPELL_BURNING, int32(damage * FIRE_BURN_PCT / 100.0f / FIRE_BURN_TICKS));
+        if (!target->IsAlive())
+            return;
+
+        int32 const tick = int32(damage * FIRE_BURN_PCT / 100.0f / FIRE_BURN_TICKS);
+        if (Aura* burning = target->GetAura(SPELL_BURNING, player->GetGUID()))
+            if (AuraEffect* effect = burning->GetEffect(EFFECT_0))
+                if (effect->GetAmount() >= tick)
+                    return;
+
+        CastWithAmount(player, target, SPELL_BURNING, tick);
     }
 
     void DoFrost(Player* player, Unit* target, float slowPercent)

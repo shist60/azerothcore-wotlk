@@ -158,7 +158,7 @@ takes these three, and slot 1 only takes the others.
 | Attunement | Effect (on each direct hit: attacks and damaging spells, not damage over time) |
 |---|---|
 | Lightning | 50% chance: Lightning Strike for 50% of the hit, then jumps to up to 3 nearby enemies (10 yd) for 75%, 50%, 25% of the strike |
-| Fire | Searing Flames for 25% of the hit, plus Burning: 20% of the hit over 6 sec |
+| Fire | Searing Flames for 25% of the hit, plus Burning: 20% of the hit over 6 sec (a new hit only replaces Burning if it burns harder) |
 | Frost | Chilled: 10% slower per stack (up to 5, 6 sec); at 5 stacks Frozen (5 sec stun) |
 
 The chance and percentages are the `Value` column in `mod_attunement` (Lightning: chance; Fire: extra fire %; Frost:
