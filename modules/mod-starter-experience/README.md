@@ -45,6 +45,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_32_attunement_tome.sql` | Tome of Attunement (item 9100004, spell 91014), Prove Your Worth reward; removes the capital inn keepers |
 | `data/sql/db-world/mod_starter_experience_33_move_auction_house_keepers.sql` | Auction house keepers at the positions chosen in game, with their map markers |
 | `data/sql/db-world/mod_starter_experience_34_tome_no_expiry.sql` | Tome of Attunement no longer expires after 7 days |
+| `data/sql/db-world/mod_starter_experience_35_attunements_quest_header.sql` | "Attunements" quest log header (quest sort 500) for Elemental Attunement |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 | `data/sql/db-characters/mod_starter_experience_03_tome_no_expiry.sql` | Clears the 7-day timer on tomes already handed out |
 
