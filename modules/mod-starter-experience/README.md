@@ -41,6 +41,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_28_elemental_slot_and_quest_markers.sql` | Elemental slot 2, Lightning/Fire values, elemental spawns, map markers for all module quests |
 | `data/sql/db-world/mod_starter_experience_29_fix_elemental_spells.sql` | Fixes Frozen (needed an already-frozen target) and facing checks on the elemental spells |
 | `data/sql/db-world/mod_starter_experience_30_stronger_attunements_lone_wolf.sql` | Swiftness and Precision 20%, Renewal 15%, matching buff tooltips |
+| `data/sql/db-world/mod_starter_experience_31_renewal_per_second.sql` | Renewal 3% every second |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -75,7 +76,7 @@ choose your first attunement.
 |---|---|
 | Swiftness | 20% haste (melee, ranged and spell) |
 | Precision | 20% critical strike chance (melee, ranged and spell) |
-| Renewal | 15% of max health and mana every 5 seconds |
+| Renewal | 3% of max health and mana every second |
 
 Bonuses are percentages, so they stay the same strength at every level: haste and crit are added as combat rating and
 recalculated on each level-up. Slot 1 opens with Prove Your Worth; slots 2 and 3 open with quests listed in
@@ -142,10 +143,9 @@ their pets and totems. Values are constants at the top of the file.
 Stacks hold for 60 seconds after the last kill, then one falls off every 20 seconds. Momentum holds while sitting
 (eating or drinking), halves on death and resets on leaving the dungeon.
 
-Each kill also restores 6% of max health and 10% of max mana, spread evenly over 10 seconds, at every level. It
-keeps flowing in combat and while casting, and kills in quick succession add up. For the same 10 seconds it gives 1
-rage per second (warriors, Bear Form) or 20% faster energy regeneration (rogues, Cat Form); a new kill restarts those
-10 seconds.
+For 10 seconds after each kill: 3% of max health and 3% of max mana every second (in combat and while casting too),
+plus 1 rage per second (warriors, Bear Form) or 20% faster energy regeneration (rogues, Cat Form). A new kill restarts
+the 10 seconds.
 
 Stack changes also show as yellow text in the middle of the screen.
 

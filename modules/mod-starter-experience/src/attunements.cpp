@@ -56,7 +56,7 @@ namespace
     {
         ATTUNEMENT_TYPE_HASTE   = 1, // Value: % haste (melee, ranged and spell)
         ATTUNEMENT_TYPE_CRIT    = 2, // Value: % critical strike chance (melee, ranged and spell)
-        ATTUNEMENT_TYPE_REGEN   = 3, // Value: % of max health and mana restored every 5 seconds
+        ATTUNEMENT_TYPE_REGEN   = 3, // Value: % of max health and mana restored every second
         // Elemental attunements react to each direct hit (attack or damaging spell) the player lands on an enemy.
         ATTUNEMENT_TYPE_LIGHTNING = 4, // Value: % chance per hit of a lightning strike that jumps to nearby enemies
         ATTUNEMENT_TYPE_FIRE    = 5, // Value: % of the hit dealt again as fire damage; also sets the target burning
@@ -64,7 +64,7 @@ namespace
     };
 
     constexpr uint8 MAX_ATTUNEMENT_SLOTS = 3;
-    constexpr uint32 REGEN_INTERVAL_MS = 5000;
+    constexpr uint32 REGEN_INTERVAL_MS = 1000;
     constexpr char const* PLAYER_DATA_KEY = "Attunements";
 
     // "The Attunement Keeper" follow-up quests, one per starting zone: completed by choosing an attunement.

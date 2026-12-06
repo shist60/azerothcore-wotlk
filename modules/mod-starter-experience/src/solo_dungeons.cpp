@@ -34,9 +34,9 @@
 // Lone Wolf: for each empty party slot (counting only party members inside the same dungeon), more damage and healing
 // done and less damage taken from enemies. Solo, all four slots are empty.
 //
-// Momentum: every kill adds a stack (up to MOMENTUM_MAX_STACKS) of extra damage and healing done, restores some
-// health and mana over KILL_BOOST_MS (it keeps flowing in combat and while casting, and kills in
-// quick succession add up), and for KILL_BOOST_MS gives rage (warriors, bears) or extra energy (rogues, cats).
+// Momentum: every kill adds a stack (up to MOMENTUM_MAX_STACKS) of extra damage and healing done, and for
+// KILL_BOOST_MS restores health and mana every second (in combat and while casting too) and gives rage (warriors,
+// bears) or extra energy (rogues, cats). A new kill restarts the KILL_BOOST_MS.
 // After MOMENTUM_GRACE_MS without a kill, stacks fall off one every MOMENTUM_DECAY_MS. Momentum doesn't decay while
 // sitting (eating or drinking), halves on death and is lost on leaving the dungeon.
 
@@ -71,9 +71,9 @@ namespace
     constexpr uint32 STATE_CHECK_INTERVAL_MS = 1000;
     constexpr char const* PLAYER_DATA_KEY = "SoloDungeons";
 
-    // What each kill restores over KILL_BOOST_MS, as % of max health and mana.
-    constexpr float KILL_HEALTH_RESTORE_PCT = 6.0f;
-    constexpr float KILL_MANA_RESTORE_PCT = 10.0f;
+    // Restored every KILL_BOOST_TICK_MS while the kill boost lasts, as % of max health and mana.
+    constexpr float KILL_HEALTH_PCT_PER_TICK = 3.0f;
+    constexpr float KILL_MANA_PCT_PER_TICK = 3.0f;
 
     struct SoloDungeonData : public DataMap::Base
     {
@@ -86,8 +86,6 @@ namespace
         uint32 StateTimerMs = 0;
         uint32 BoostMs = 0;
         uint32 BoostTickMs = 0;
-        float HealthPoolPct = 0.0f; // still to restore, % of max
-        float ManaPoolPct = 0.0f;
         bool WasDead = false;
     };
 
@@ -237,25 +235,13 @@ namespace
         data->DecayMs = 0;
         data->BoostMs = 0;
         data->BoostTickMs = 0;
-        data->HealthPoolPct = 0.0f;
-        data->ManaPoolPct = 0.0f;
-    }
-
-    // Moves up to step from pool, returning the amount moved.
-    float Drain(float& pool, float step)
-    {
-        float const amount = std::min(pool, step);
-        pool -= amount;
-        return amount;
     }
 
     void UpdateKillBoost(Player* player, SoloDungeonData* data, uint32 diff)
     {
-        bool const restoring = data->HealthPoolPct > 0.0f || data->ManaPoolPct > 0.0f;
-        if ((!data->BoostMs && !restoring) || !player->IsAlive())
+        if (!data->BoostMs || !player->IsAlive())
             return;
 
-        bool const boosting = data->BoostMs > 0;
         data->BoostMs = diff >= data->BoostMs ? 0 : data->BoostMs - diff;
         data->BoostTickMs += diff;
         if (data->BoostTickMs < KILL_BOOST_TICK_MS)
@@ -263,17 +249,11 @@ namespace
 
         data->BoostTickMs -= KILL_BOOST_TICK_MS;
 
-        // Health and mana: each kill's restore is spread evenly over KILL_BOOST_MS. Given directly, so it isn't
-        // paused by combat or casting.
-        float const ticks = float(KILL_BOOST_MS / KILL_BOOST_TICK_MS);
-        if (float const pct = Drain(data->HealthPoolPct, KILL_HEALTH_RESTORE_PCT / ticks); pct > 0.0f)
-            player->ModifyHealth(std::max(1, int32(player->GetMaxHealth() * pct / 100.0f)));
-        if (float const pct = Drain(data->ManaPoolPct, KILL_MANA_RESTORE_PCT / ticks); pct > 0.0f)
-            if (player->GetMaxPower(POWER_MANA) > 0)
-                player->ModifyPower(POWER_MANA, std::max(1, int32(player->GetMaxPower(POWER_MANA) * pct / 100.0f)));
-
-        if (!boosting)
-            return;
+        // Health and mana, given directly so they aren't paused by combat or casting.
+        if (player->GetHealth() < player->GetMaxHealth())
+            player->ModifyHealth(std::max(1, int32(player->GetMaxHealth() * KILL_HEALTH_PCT_PER_TICK / 100.0f)));
+        if (uint32 const maxMana = player->GetMaxPower(POWER_MANA))
+            player->ModifyPower(POWER_MANA, std::max(1, int32(maxMana * KILL_MANA_PCT_PER_TICK / 100.0f)));
 
         // Only the power the player is using right now, so a druid gets rage in Bear Form and energy in Cat Form.
         if (player->getPowerType() == POWER_RAGE)
@@ -362,9 +342,6 @@ public:
         data->BoostMs = KILL_BOOST_MS;
         if (data->Stacks < MOMENTUM_MAX_STACKS)
             SetStacks(player, data, data->Stacks + 1);
-
-        data->HealthPoolPct += KILL_HEALTH_RESTORE_PCT;
-        data->ManaPoolPct += KILL_MANA_RESTORE_PCT;
 
         SendMomentumMessage(player, Acore::StringFormat("Momentum {}/{}", data->Stacks, MOMENTUM_MAX_STACKS));
     }
