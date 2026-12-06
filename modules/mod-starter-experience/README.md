@@ -35,6 +35,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_22_block_outland_northrend.sql` | Closes the Dark Portal, Northrend, the Northrend boats/zeppelins and mage teleports to Shattrath/Dalaran |
 | `data/sql/db-world/mod_starter_experience_23_remove_school_immunities.sql` | Removes single-school immunities (e.g. fire elementals vs Fireball) from non-boss creatures |
 | `data/sql/db-world/mod_starter_experience_24_remove_immunity_auras.sql` | Removes permanent immunity auras from four creatures file 23 missed (e.g. Molten Elemental) |
+| `data/sql/db-world/mod_starter_experience_25_buff_icons.sql` | Buff-bar spells 91001-91005 for attunements, Lone Wolf and Momentum |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -141,7 +142,25 @@ keeps flowing in combat and while casting, and kills in quick succession add up.
 rage per second (warriors, Bear Form) or 20% faster energy regeneration (rogues, Cat Form); a new kill restarts those
 10 seconds.
 
-Stack changes show as yellow text in the middle of the screen; there is no buff icon.
+Stack changes also show as yellow text in the middle of the screen.
+
+## Buff icons
+
+Display-only buffs (the bonuses still come from the C++), added to `spell_dbc` by file 25 and to the client's
+`Spell.dbc`. They can't be clicked off and stay through death.
+
+| Spell | Buff | Icon shows |
+|---|---|---|
+| 91001 | Attunement: Swiftness | while active |
+| 91002 | Attunement: Precision | while active |
+| 91003 | Attunement: Renewal | while active |
+| 91004 | Lone Wolf | in a dungeon; stack count = empty party slots |
+| 91005 | Momentum | in a dungeon; stack count = Momentum stacks |
+
+Client: `patch-y.MPQ` (in `Data`) and `patch-enUS-y.MPQ` (in `Data\enUS`) carry the same `Spell.dbc`, so it wins
+whichever folder the client loads last. It is a merge of the HD pack's `Spell.dbc` (`patch-enus-s.mpq`), the Spell
+Editor changes in `patch-4.MPQ` (field by field, so both survive), and the five new spells. If you export a new
+`Spell.dbc` from Spell Editor, these patches will hide it: the merge has to be rebuilt.
 
 ## Planned
 

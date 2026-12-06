@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "PlayerScript.h"
 #include "ScriptedGossip.h"
+#include "SpellAuras.h"
 #include "StringFormat.h"
 #include "WorldScript.h"
 #include <algorithm>
@@ -59,6 +60,10 @@ namespace
     {
         9100411, 9100412, 9100413, 9100414, 9100415, 9100416, 9100417, 9100418
     };
+
+    // Buff-bar icons (display only; the bonuses come from this file): one per attunement type, in type order. The
+    // spells are in spell_dbc on the server and in the client's Spell.dbc patch.
+    constexpr std::array<uint32, 3> BUFF_SPELLS = { 91001, 91002, 91003 };
 
     constexpr std::array<CombatRating, 3> HASTE_RATINGS = { CR_HASTE_MELEE, CR_HASTE_RANGED, CR_HASTE_SPELL };
     constexpr std::array<CombatRating, 3> CRIT_RATINGS = { CR_CRIT_MELEE, CR_CRIT_RANGED, CR_CRIT_SPELL };
@@ -226,6 +231,26 @@ namespace
         }
     }
 
+    // Shows one buff per active attunement type and removes the rest. Safe to call often: it only changes what's
+    // wrong, and puts back an icon that was lost (for example while dead, when it can't be added).
+    void UpdateBuffIcons(Player* player, PlayerAttunements const* data)
+    {
+        std::array<bool, BUFF_SPELLS.size()> wanted{};
+        uint8 const slots = GetSlotCount(player);
+        for (uint8 slot = 0; slot < slots; ++slot)
+            if (Attunement const* attunement = GetAttunement(data->Active[slot]))
+                wanted[attunement->Type - ATTUNEMENT_TYPE_HASTE] = true;
+
+        for (std::size_t i = 0; i < BUFF_SPELLS.size(); ++i)
+        {
+            bool const has = player->HasAura(BUFF_SPELLS[i]);
+            if (wanted[i] && !has && player->IsAlive())
+                player->AddAura(BUFF_SPELLS[i], player);
+            else if (!wanted[i] && has)
+                player->RemoveAurasDueToSpell(BUFF_SPELLS[i]);
+        }
+    }
+
     // Recalculates every rating bonus from the active attunements. Call after any change in choice or level.
     void RefreshBonuses(Player* player, PlayerAttunements* data)
     {
@@ -249,6 +274,8 @@ namespace
                     ApplyRating(player, data, rating, attunement->Value);
             }
         }
+
+        UpdateBuffIcons(player, data);
     }
 
     float GetRegenPercent(Player* player, PlayerAttunements const* data)
@@ -482,6 +509,7 @@ public:
             return;
 
         data->RegenTimer = 0;
+        UpdateBuffIcons(player, data);
         if (!player->IsAlive())
             return;
 

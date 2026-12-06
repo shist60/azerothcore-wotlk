@@ -22,6 +22,7 @@
 #include "Map.h"
 #include "Player.h"
 #include "PlayerScript.h"
+#include "SpellAuras.h"
 #include "StringFormat.h"
 #include "UnitScript.h"
 #include <algorithm>
@@ -61,6 +62,11 @@ namespace
     constexpr uint32 KILL_BOOST_TICK_MS = 1000;
     constexpr int32 KILL_BOOST_RAGE_PER_TICK = 10;
     constexpr int32 KILL_BOOST_ENERGY_PER_TICK = 2;
+
+    // Buff-bar icons (display only; the bonuses come from this file), with the stack count showing empty party slots
+    // and Momentum stacks. The spells are in spell_dbc on the server and in the client's Spell.dbc patch.
+    constexpr uint32 SPELL_LONE_WOLF = 91004;
+    constexpr uint32 SPELL_MOMENTUM = 91005;
 
     constexpr uint32 STATE_CHECK_INTERVAL_MS = 1000;
     constexpr char const* PLAYER_DATA_KEY = "SoloDungeons";
@@ -165,10 +171,43 @@ namespace
         player->GetSession()->SendAreaTriggerMessage(text);
     }
 
-    void SetStacks(SoloDungeonData* data, uint8 stacks)
+    // Shows the buff with this many stacks, or removes it at 0. Only changes what's wrong, so it can be called often;
+    // a buff that couldn't be added while dead comes back on the next call.
+    void SetBuffStacks(Player* player, uint32 spellId, uint8 stacks)
+    {
+        Aura* aura = player->GetAura(spellId);
+        if (!stacks)
+        {
+            if (aura)
+                player->RemoveAurasDueToSpell(spellId);
+            return;
+        }
+
+        if (!aura)
+        {
+            if (!player->IsAlive())
+                return;
+
+            aura = player->AddAura(spellId, player);
+            if (!aura)
+                return;
+        }
+
+        if (aura->GetStackAmount() != stacks)
+            aura->SetStackAmount(stacks);
+    }
+
+    void UpdateBuffIcons(Player* player, SoloDungeonData const* data)
+    {
+        SetBuffStacks(player, SPELL_LONE_WOLF, data->InDungeon ? data->EmptySlots : 0);
+        SetBuffStacks(player, SPELL_MOMENTUM, data->InDungeon ? data->Stacks : 0);
+    }
+
+    void SetStacks(Player* player, SoloDungeonData* data, uint8 stacks)
     {
         data->Stacks = stacks;
         data->DecayMs = 0;
+        UpdateBuffIcons(player, data);
     }
 
     void OnEnterDungeon(Player* player, SoloDungeonData* data)
@@ -177,7 +216,7 @@ namespace
         data->InstanceId = player->GetInstanceId();
         data->EmptySlots = CountEmptySlots(player);
         data->SinceKillMs = 0;
-        SetStacks(data, 0);
+        SetStacks(player, data, 0);
 
         if (!data->EmptySlots)
             return;
@@ -266,6 +305,8 @@ public:
                 OnLeaveDungeon(data);
             else if (inDungeon)
                 data->EmptySlots = CountEmptySlots(player);
+
+            UpdateBuffIcons(player, data);
         }
 
         if (!data->InDungeon)
@@ -282,7 +323,7 @@ public:
             if (!data->WasDead)
             {
                 data->WasDead = true;
-                SetStacks(data, data->Stacks / 2);
+                SetStacks(player, data, data->Stacks / 2);
                 SendMomentumMessage(player, Acore::StringFormat("Momentum {}/{}", data->Stacks, MOMENTUM_MAX_STACKS));
             }
             return;
@@ -303,7 +344,7 @@ public:
         if (data->DecayMs < MOMENTUM_DECAY_MS)
             return;
 
-        SetStacks(data, data->Stacks - 1);
+        SetStacks(player, data, data->Stacks - 1);
         SendMomentumMessage(player, data->Stacks ? Acore::StringFormat("Momentum fading: {}/{}", data->Stacks,
             MOMENTUM_MAX_STACKS) : std::string("Momentum lost"));
     }
@@ -320,7 +361,7 @@ public:
             data->BoostTickMs = 0;
         data->BoostMs = KILL_BOOST_MS;
         if (data->Stacks < MOMENTUM_MAX_STACKS)
-            SetStacks(data, data->Stacks + 1);
+            SetStacks(player, data, data->Stacks + 1);
 
         data->HealthPoolPct += KILL_HEALTH_RESTORE_PCT;
         data->ManaPoolPct += KILL_MANA_RESTORE_PCT;
