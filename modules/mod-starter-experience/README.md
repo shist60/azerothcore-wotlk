@@ -39,6 +39,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_26_elemental_spells.sql` | Spells 91006-91013: elemental attunement buff icons and effects |
 | `data/sql/db-world/mod_starter_experience_27_elemental_attunements.sql` | Elemental Attunement quest, auction house keepers, three elementals, Lightning/Fire/Frost attunements |
 | `data/sql/db-world/mod_starter_experience_28_elemental_slot_and_quest_markers.sql` | Elemental slot 2, Lightning/Fire values, elemental spawns, map markers for all module quests |
+| `data/sql/db-world/mod_starter_experience_29_fix_elemental_spells.sql` | Fixes Frozen (needed an already-frozen target) and facing checks on the elemental spells |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
