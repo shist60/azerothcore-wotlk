@@ -22,6 +22,8 @@
 #include "DatabaseEnv.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
+#include "Item.h"
+#include "ItemScript.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -109,6 +111,10 @@ namespace
     constexpr uint32 ACTION_CLEAR_SLOT = 997;
     constexpr uint32 ACTION_BACK = 998;
     constexpr uint32 ACTION_CLOSE = 999;
+    constexpr uint32 ACTION_NEW_TOME = 995;  // keepers: replace a lost tome
+
+    // Tome of Attunement: opens the attunement menu anywhere (out of combat). Reward from Prove Your Worth.
+    constexpr uint32 ITEM_ATTUNEMENT_TOME = 9100004;
 
     struct Attunement
     {
@@ -543,14 +549,15 @@ namespace
         RefreshBonuses(player, data);
     }
 
-    void ShowMainMenu(Player* player, Creature* creature)
+    void ShowMainMenu(Player* player, Object* source)
     {
         PlayerAttunements* data = GetPlayerData(player);
         ClearGossipMenuFor(player);
 
-        // Keepers also give and take the "The Attunement Keeper" quests.
-        if (creature->IsQuestGiver())
-            player->PrepareQuestMenu(creature->GetGUID());
+        // Keepers also give and take quests.
+        if (Creature* creature = source->ToCreature())
+            if (creature->IsQuestGiver())
+                player->PrepareQuestMenu(creature->GetGUID());
 
         uint8 const slots = GetSlotCount(player);
         if (!slots)
@@ -558,7 +565,7 @@ namespace
             AddGossipItemFor(player, GOSSIP_ICON_CHAT,
                 "You haven't been attuned yet. Complete Prove Your Worth to earn your first attunement.",
                 SENDER_MAIN, ACTION_CLOSE);
-            SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
+            SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, source->GetGUID());
             return;
         }
 
@@ -576,10 +583,14 @@ namespace
                 SENDER_MAIN, ACTION_SLOT_BASE + slot);
         }
 
-        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
+        // Keepers replace a lost tome.
+        if (source->ToCreature() && !player->HasItemCount(ITEM_ATTUNEMENT_TOME, 1, true))
+            AddGossipItemFor(player, GOSSIP_ICON_CHAT, "I need a Tome of Attunement.", SENDER_MAIN, ACTION_NEW_TOME);
+
+        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, source->GetGUID());
     }
 
-    void ShowSlotMenu(Player* player, Creature* creature, uint8 slot)
+    void ShowSlotMenu(Player* player, Object* source, uint8 slot)
     {
         PlayerAttunements* data = GetPlayerData(player);
         ClearGossipMenuFor(player);
@@ -600,41 +611,35 @@ namespace
             AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Clear this slot", SENDER_SLOT_BASE + slot, ACTION_CLEAR_SLOT);
 
         AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Back", SENDER_MAIN, ACTION_BACK);
-        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, creature->GetGUID());
-    }
-}
-
-class npc_attunement_keeper : public CreatureScript
-{
-public:
-    npc_attunement_keeper() : CreatureScript("npc_attunement_keeper") { }
-
-    bool OnGossipHello(Player* player, Creature* creature) override
-    {
-        ShowMainMenu(player, creature);
-        return true;
+        SendGossipMenuFor(player, DEFAULT_GOSSIP_MESSAGE, source->GetGUID());
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    void HandleMenuSelect(Player* player, Object* source, uint32 sender, uint32 action)
     {
         if (sender == SENDER_MAIN)
         {
             if (action == ACTION_CLOSE)
                 CloseGossipMenuFor(player);
+            else if (action == ACTION_NEW_TOME)
+            {
+                if (GetSlotCount(player) && !player->HasItemCount(ITEM_ATTUNEMENT_TOME, 1, true))
+                    player->AddItem(ITEM_ATTUNEMENT_TOME, 1);
+                CloseGossipMenuFor(player);
+            }
             else if (action == ACTION_BACK)
-                ShowMainMenu(player, creature);
+                ShowMainMenu(player, source);
             else if (action >= ACTION_SLOT_BASE && action < ACTION_SLOT_BASE + GetSlotCount(player))
-                ShowSlotMenu(player, creature, uint8(action - ACTION_SLOT_BASE));
+                ShowSlotMenu(player, source, uint8(action - ACTION_SLOT_BASE));
             else
                 CloseGossipMenuFor(player);
 
-            return true;
+            return;
         }
 
         if (sender < SENDER_SLOT_BASE || sender >= SENDER_SLOT_BASE + GetSlotCount(player))
         {
             CloseGossipMenuFor(player);
-            return true;
+            return;
         }
 
         uint8 const slot = uint8(sender - SENDER_SLOT_BASE);
@@ -659,7 +664,24 @@ public:
             }
         }
 
+        ShowMainMenu(player, source);
+    }
+}
+
+class npc_attunement_keeper : public CreatureScript
+{
+public:
+    npc_attunement_keeper() : CreatureScript("npc_attunement_keeper") { }
+
+    bool OnGossipHello(Player* player, Creature* creature) override
+    {
         ShowMainMenu(player, creature);
+        return true;
+    }
+
+    bool OnGossipSelect(Player* player, Creature* creature, uint32 sender, uint32 action) override
+    {
+        HandleMenuSelect(player, creature, sender, action);
         return true;
     }
 };
@@ -755,10 +777,38 @@ public:
     }
 };
 
+class item_attunement_tome : public ItemScript
+{
+public:
+    item_attunement_tome() : ItemScript("item_attunement_tome") { }
+
+    bool OnUse(Player* player, Item* item, SpellCastTargets const& /*targets*/) override
+    {
+        if (player->IsInCombat())
+            ChatHandler(player->GetSession()).SendSysMessage("You can't change attunements in combat.");
+        else
+            ShowMainMenu(player, item);
+
+        return true; // never cast the item's spell
+    }
+
+    void OnGossipSelect(Player* player, Item* item, uint32 sender, uint32 action) override
+    {
+        if (player->IsInCombat())
+        {
+            CloseGossipMenuFor(player);
+            return;
+        }
+
+        HandleMenuSelect(player, item, sender, action);
+    }
+};
+
 void AddSC_attunements()
 {
     new npc_attunement_keeper();
     new player_attunements();
     new world_attunements();
     new unit_attunements();
+    new item_attunement_tome();
 }

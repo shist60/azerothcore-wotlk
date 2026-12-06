@@ -42,6 +42,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_29_fix_elemental_spells.sql` | Fixes Frozen (needed an already-frozen target) and facing checks on the elemental spells |
 | `data/sql/db-world/mod_starter_experience_30_stronger_attunements_lone_wolf.sql` | Swiftness and Precision 20%, Renewal 15%, matching buff tooltips |
 | `data/sql/db-world/mod_starter_experience_31_renewal_per_second.sql` | Renewal 3% every second |
+| `data/sql/db-world/mod_starter_experience_32_attunement_tome.sql` | Tome of Attunement (item 9100004, spell 91014), Prove Your Worth reward; removes the capital inn keepers |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -148,6 +149,14 @@ plus 1 rage per second (warriors, Bear Form) or 20% faster energy regeneration (
 the 10 seconds.
 
 Stack changes also show as yellow text in the middle of the screen.
+
+## Tome of Attunement
+
+Item 9100004, rewarded by Prove Your Worth along with the weapon. Using it opens the same attunement menu as a keeper,
+anywhere out of combat. Any Attunement Keeper gives a new one ("I need a Tome of Attunement.") to characters who have
+an attunement slot and no tome, which covers characters who finished Prove Your Worth before the tome existed. The
+keepers beside the capital innkeepers were removed (file 32); the first-town keepers and the auction house keepers
+remain.
 
 ## Elemental attunements
 
