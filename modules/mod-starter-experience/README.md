@@ -36,6 +36,9 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_23_remove_school_immunities.sql` | Removes single-school immunities (e.g. fire elementals vs Fireball) from non-boss creatures |
 | `data/sql/db-world/mod_starter_experience_24_remove_immunity_auras.sql` | Removes permanent immunity auras from four creatures file 23 missed (e.g. Molten Elemental) |
 | `data/sql/db-world/mod_starter_experience_25_buff_icons.sql` | Buff-bar spells 91001-91005 for attunements, Lone Wolf and Momentum |
+| `data/sql/db-world/mod_starter_experience_26_elemental_spells.sql` | Spells 91006-91013: elemental attunement buff icons and effects |
+| `data/sql/db-world/mod_starter_experience_27_elemental_attunements.sql` | Elemental Attunement quest, auction house keepers, three elementals, Lightning/Fire/Frost attunements |
+| `data/sql/db-world/mod_starter_experience_28_elemental_slot_and_quest_markers.sql` | Elemental slot 2, Lightning/Fire values, elemental spawns, map markers for all module quests |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
@@ -144,6 +147,29 @@ rage per second (warriors, Bear Form) or 20% faster energy regeneration (rogues,
 
 Stack changes also show as yellow text in the middle of the screen.
 
+## Elemental attunements
+
+Level 10 quest **Elemental Attunement** (9100431) from the Attunement Keepers outside the eight capital auction houses
+(entry 9100322, spawns 9100617-9100624; handed in at any keeper). Kill one Crackling Stormling (9100331), Smoldering
+Emberling (9100332) and Rimebound Frostling (9100333). Two of each are spawned (file 28) in Westfall, Loch Modan,
+Darkshore, The Barrens and Silverpine Forest. Completing it opens attunement **slot 2, the elemental slot**: it only
+takes these three, and slot 1 only takes the others.
+
+| Attunement | Effect (on each direct hit: attacks and damaging spells, not damage over time) |
+|---|---|
+| Lightning | 50% chance: Lightning Strike for 50% of the hit, then jumps to up to 3 nearby enemies (10 yd) for 75%, 50%, 25% of the strike |
+| Fire | Searing Flames for 25% of the hit, plus Burning: 20% of the hit over 6 sec |
+| Frost | Chilled: 10% slower per stack (up to 5, 6 sec); at 5 stacks Frozen (5 sec stun) |
+
+The chance and percentages are the `Value` column in `mod_attunement` (Lightning: chance; Fire: extra fire %; Frost:
+slow % per stack); the rest are constants at the top of `src/attunements.cpp`. Effects are spells 91009-91013, cast by
+the C++ with the amounts worked out from the hit.
+
+## Quest map markers
+
+File 28 adds `quest_poi` entries for all the module's quests, so they show on the world map and minimap like the
+game's own: shaded areas for objectives and a "?" where to hand in.
+
 ## Buff icons
 
 Display-only buffs (the bonuses still come from the C++), added to `spell_dbc` by file 25 and to the client's
@@ -156,6 +182,7 @@ Display-only buffs (the bonuses still come from the C++), added to `spell_dbc` b
 | 91003 | Attunement: Renewal | while active |
 | 91004 | Lone Wolf | in a dungeon; stack count = empty party slots |
 | 91005 | Momentum | in a dungeon; stack count = Momentum stacks |
+| 91006-91008 | Attunement: Lightning / Fire / Frost | while active |
 
 Client: `patch-y.MPQ` (in `Data`) and `patch-enUS-y.MPQ` (in `Data\enUS`) carry the same `Spell.dbc`, so it wins
 whichever folder the client loads last. It is a merge of the HD pack's `Spell.dbc` (`patch-enus-s.mpq`), the Spell

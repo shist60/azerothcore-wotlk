@@ -15,20 +15,27 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CellImpl.h"
 #include "Chat.h"
 #include "Creature.h"
 #include "CreatureScript.h"
 #include "DatabaseEnv.h"
+#include "GridNotifiers.h"
+#include "GridNotifiersImpl.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "PlayerScript.h"
+#include "Random.h"
 #include "ScriptedGossip.h"
 #include "SpellAuras.h"
 #include "StringFormat.h"
+#include "UnitScript.h"
 #include "WorldScript.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <list>
 #include <set>
 #include <string>
 #include <vector>
@@ -49,6 +56,10 @@ namespace
         ATTUNEMENT_TYPE_HASTE   = 1, // Value: % haste (melee, ranged and spell)
         ATTUNEMENT_TYPE_CRIT    = 2, // Value: % critical strike chance (melee, ranged and spell)
         ATTUNEMENT_TYPE_REGEN   = 3, // Value: % of max health and mana restored every 5 seconds
+        // Elemental attunements react to each direct hit (attack or damaging spell) the player lands on an enemy.
+        ATTUNEMENT_TYPE_LIGHTNING = 4, // Value: % chance per hit of a lightning strike that jumps to nearby enemies
+        ATTUNEMENT_TYPE_FIRE    = 5, // Value: % of the hit dealt again as fire damage; also sets the target burning
+        ATTUNEMENT_TYPE_FROST   = 6, // Value: % movement slow per Chilled stack; FREEZE_STACKS stacks freeze it
     };
 
     constexpr uint8 MAX_ATTUNEMENT_SLOTS = 3;
@@ -63,7 +74,29 @@ namespace
 
     // Buff-bar icons (display only; the bonuses come from this file): one per attunement type, in type order. The
     // spells are in spell_dbc on the server and in the client's Spell.dbc patch.
-    constexpr std::array<uint32, 3> BUFF_SPELLS = { 91001, 91002, 91003 };
+    constexpr std::array<uint32, 6> BUFF_SPELLS = { 91001, 91002, 91003, 91006, 91007, 91008 };
+
+    // Elemental effect spells (spell_dbc on the server, Spell.dbc in the client patch). Their amounts are set when
+    // cast, from the damage of the hit that triggered them.
+    constexpr uint32 SPELL_LIGHTNING_STRIKE = 91009;
+    constexpr uint32 SPELL_SEARING_FLAMES = 91010;
+    constexpr uint32 SPELL_BURNING = 91011;     // 6 sec, ticks every 2 sec
+    constexpr uint32 SPELL_CHILLED = 91012;     // stacks up to 5
+    constexpr uint32 SPELL_FROZEN = 91013;      // 5 sec stun
+
+    // Lightning: the strike deals this % of the hit, then jumps to the nearest other enemy within range of the last
+    // target, once per entry, for that % of the strike.
+    constexpr float LIGHTNING_STRIKE_PCT = 50.0f;
+    constexpr std::array<float, 3> LIGHTNING_JUMP_PCT = { 75.0f, 50.0f, 25.0f };
+    constexpr float LIGHTNING_JUMP_RANGE = 10.0f;
+    // Fire: Burning deals this % of the hit over its 3 ticks.
+    constexpr float FIRE_BURN_PCT = 20.0f;
+    constexpr int32 FIRE_BURN_TICKS = 3;
+    // Frost: Chilled stacks that freeze the target.
+    constexpr uint8 FREEZE_STACKS = 5;
+    constexpr std::size_t MAX_PENDING_HITS = 32;
+    // Slot 2 (index 1) holds only elemental attunements, and the other slots only the rest.
+    constexpr uint8 ELEMENTAL_SLOT = 1;
 
     constexpr std::array<CombatRating, 3> HASTE_RATINGS = { CR_HASTE_MELEE, CR_HASTE_RANGED, CR_HASTE_SPELL };
     constexpr std::array<CombatRating, 3> CRIT_RATINGS = { CR_CRIT_MELEE, CR_CRIT_RANGED, CR_CRIT_SPELL };
@@ -108,6 +141,8 @@ namespace
         std::array<uint32, MAX_ATTUNEMENT_SLOTS> Active{};
         std::array<int32, MAX_COMBAT_RATING> AppliedRating{}; // rating currently added, so it can be removed exactly
         uint32 RegenTimer = 0;
+        // Hits waiting for elemental effects (handled on the player's next update, outside the damage code).
+        std::vector<std::pair<ObjectGuid, uint32>> PendingHits;
     };
 
     PlayerAttunements* GetPlayerData(Player* player)
@@ -130,6 +165,18 @@ namespace
         }
 
         return slots;
+    }
+
+    bool FitsSlot(Attunement const& attunement, uint8 slot)
+    {
+        bool const elemental = attunement.Type >= ATTUNEMENT_TYPE_LIGHTNING;
+        return elemental == (slot == ELEMENTAL_SLOT);
+    }
+
+    std::string SlotLabel(uint8 slot)
+    {
+        return slot == ELEMENTAL_SLOT ? Acore::StringFormat("Slot {} (elemental)", slot + 1)
+            : Acore::StringFormat("Slot {}", slot + 1);
     }
 
     bool IsAvailableTo(Player const* player, PlayerAttunements const* data, Attunement const& attunement)
@@ -172,7 +219,7 @@ namespace
                     continue;
                 }
 
-                if (type < ATTUNEMENT_TYPE_HASTE || type > ATTUNEMENT_TYPE_REGEN)
+                if (type < ATTUNEMENT_TYPE_HASTE || type > ATTUNEMENT_TYPE_FROST)
                 {
                     LOG_ERROR("module", "Attunement {} ({}) has unknown Type {}, skipped.", attunement.Id,
                         attunement.Name, type);
@@ -278,6 +325,138 @@ namespace
         UpdateBuffIcons(player, data);
     }
 
+    bool ProcessingElementalHits = false; // set while our own effect spells deal damage, so they don't trigger again
+
+    bool HasElementalAttunement(Player* player, PlayerAttunements const* data)
+    {
+        uint8 const slots = GetSlotCount(player);
+        for (uint8 slot = 0; slot < slots; ++slot)
+            if (Attunement const* attunement = GetAttunement(data->Active[slot]))
+                if (attunement->Type >= ATTUNEMENT_TYPE_LIGHTNING)
+                    return true;
+
+        return false;
+    }
+
+    bool IsElementalTarget(Player* player, Unit* target)
+    {
+        return target && target->IsAlive() && !target->IsControlledByPlayer() && player->IsValidAttackTarget(target);
+    }
+
+    // The nearest enemy within LIGHTNING_JUMP_RANGE of 'from' that hasn't been struck yet.
+    Unit* FindLightningJump(Player* player, Unit* from, std::vector<ObjectGuid> const& struck)
+    {
+        std::list<Unit*> nearby;
+        Acore::AnyUnfriendlyUnitInObjectRangeCheck check(from, player, LIGHTNING_JUMP_RANGE);
+        Acore::UnitListSearcher<Acore::AnyUnfriendlyUnitInObjectRangeCheck> searcher(from, nearby, check);
+        Cell::VisitObjects(from, searcher, LIGHTNING_JUMP_RANGE);
+
+        Unit* best = nullptr;
+        for (Unit* unit : nearby)
+        {
+            if (std::find(struck.begin(), struck.end(), unit->GetGUID()) != struck.end())
+                continue;
+
+            if (!IsElementalTarget(player, unit) || (!unit->IsInCombat() && !unit->IsHostileTo(player)))
+                continue;
+
+            if (!best || from->GetDistance(unit) < from->GetDistance(best))
+                best = unit;
+        }
+
+        return best;
+    }
+
+    void CastWithAmount(Player* player, Unit* target, uint32 spellId, int32 amount)
+    {
+        if (amount)
+            player->CastCustomSpell(target, spellId, &amount, nullptr, nullptr, true);
+    }
+
+    void DoLightning(Player* player, Unit* target, uint32 damage, float chance)
+    {
+        if (!roll_chance_f(chance))
+            return;
+
+        int32 const strike = std::max<int32>(1, int32(damage * LIGHTNING_STRIKE_PCT / 100.0f));
+        CastWithAmount(player, target, SPELL_LIGHTNING_STRIKE, strike);
+
+        std::vector<ObjectGuid> struck = { target->GetGUID() };
+        Unit* from = target;
+        for (float pct : LIGHTNING_JUMP_PCT)
+        {
+            Unit* next = FindLightningJump(player, from, struck);
+            if (!next)
+                break;
+
+            CastWithAmount(player, next, SPELL_LIGHTNING_STRIKE, std::max<int32>(1, int32(strike * pct / 100.0f)));
+            struck.push_back(next->GetGUID());
+            from = next;
+        }
+    }
+
+    void DoFire(Player* player, Unit* target, uint32 damage, float percent)
+    {
+        CastWithAmount(player, target, SPELL_SEARING_FLAMES, int32(damage * percent / 100.0f));
+        if (target->IsAlive())
+            CastWithAmount(player, target, SPELL_BURNING, int32(damage * FIRE_BURN_PCT / 100.0f / FIRE_BURN_TICKS));
+    }
+
+    void DoFrost(Player* player, Unit* target, float slowPercent)
+    {
+        if (target->HasAura(SPELL_FROZEN, player->GetGUID()))
+            return;
+
+        CastWithAmount(player, target, SPELL_CHILLED, -std::max<int32>(1, int32(slowPercent)));
+
+        Aura* chill = target->GetAura(SPELL_CHILLED, player->GetGUID());
+        if (chill && chill->GetStackAmount() >= FREEZE_STACKS)
+        {
+            target->RemoveAurasDueToSpell(SPELL_CHILLED, player->GetGUID());
+            player->CastSpell(target, SPELL_FROZEN, true);
+        }
+    }
+
+    void ProcessElementalHits(Player* player, PlayerAttunements* data)
+    {
+        std::vector<std::pair<ObjectGuid, uint32>> hits;
+        hits.swap(data->PendingHits);
+        if (!player->IsAlive() || !player->IsInWorld())
+            return;
+
+        ProcessingElementalHits = true;
+        uint8 const slots = GetSlotCount(player);
+        for (auto const& [guid, damage] : hits)
+        {
+            for (uint8 slot = 0; slot < slots; ++slot)
+            {
+                Unit* target = ObjectAccessor::GetUnit(*player, guid);
+                if (!IsElementalTarget(player, target))
+                    break;
+
+                Attunement const* attunement = GetAttunement(data->Active[slot]);
+                if (!attunement)
+                    continue;
+
+                switch (attunement->Type)
+                {
+                    case ATTUNEMENT_TYPE_LIGHTNING:
+                        DoLightning(player, target, damage, attunement->Value);
+                        break;
+                    case ATTUNEMENT_TYPE_FIRE:
+                        DoFire(player, target, damage, attunement->Value);
+                        break;
+                    case ATTUNEMENT_TYPE_FROST:
+                        DoFrost(player, target, attunement->Value);
+                        break;
+                    default:
+                        break;
+                }
+            }
+        }
+        ProcessingElementalHits = false;
+    }
+
     float GetRegenPercent(Player* player, PlayerAttunements const* data)
     {
         float percent = 0.0f;
@@ -320,7 +499,8 @@ namespace
         for (uint8 slot = 0; slot < MAX_ATTUNEMENT_SLOTS; ++slot)
         {
             Attunement const* attunement = GetAttunement(data->Active[slot]);
-            if (slot >= slots || !attunement || !IsAvailableTo(player, data, *attunement))
+            if (slot >= slots || !attunement || !IsAvailableTo(player, data, *attunement) ||
+                !FitsSlot(*attunement, slot))
                 data->Active[slot] = 0;
         }
 
@@ -375,14 +555,13 @@ namespace
         {
             if (slot >= slots)
             {
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, Acore::StringFormat("Slot {}: locked", slot + 1),
-                    SENDER_MAIN, ACTION_CLOSE);
+                AddGossipItemFor(player, GOSSIP_ICON_CHAT, SlotLabel(slot) + ": locked", SENDER_MAIN, ACTION_CLOSE);
                 continue;
             }
 
             Attunement const* active = GetAttunement(data->Active[slot]);
             AddGossipItemFor(player, GOSSIP_ICON_TRAINER,
-                Acore::StringFormat("Slot {}: {}", slot + 1, active ? active->Name : std::string("empty")),
+                SlotLabel(slot) + ": " + (active ? active->Name : std::string("empty")),
                 SENDER_MAIN, ACTION_SLOT_BASE + slot);
         }
 
@@ -396,7 +575,7 @@ namespace
 
         for (Attunement const& attunement : AttunementStore)
         {
-            if (!IsAvailableTo(player, data, attunement))
+            if (!IsAvailableTo(player, data, attunement) || !FitsSlot(attunement, slot))
                 continue;
 
             std::string text = Acore::StringFormat("{}: {}", attunement.Name, attunement.Description);
@@ -458,7 +637,7 @@ public:
         }
         else if (Attunement const* attunement = GetAttunement(action))
         {
-            if (IsAvailableTo(player, data, *attunement))
+            if (IsAvailableTo(player, data, *attunement) && FitsSlot(*attunement, slot))
             {
                 SetActive(player, data, slot, attunement->Id);
                 chat.SendSysMessage(Acore::StringFormat("Attunement slot {}: {}.", slot + 1, attunement->Name));
@@ -504,6 +683,9 @@ public:
         if (!data)
             return;
 
+        if (!data->PendingHits.empty())
+            ProcessElementalHits(player, data);
+
         data->RegenTimer += diff;
         if (data->RegenTimer < REGEN_INTERVAL_MS)
             return;
@@ -537,9 +719,35 @@ public:
     }
 };
 
+class unit_attunements : public UnitScript
+{
+public:
+    unit_attunements() : UnitScript("unit_attunements") { }
+
+    // Called for every damage dealt. Direct hits by a player with an elemental attunement are queued; the effects
+    // are cast on the player's next update.
+    uint32 DealDamage(Unit* attacker, Unit* victim, uint32 damage, DamageEffectType damageType) override
+    {
+        if (ProcessingElementalHits || !damage || !attacker || !victim || attacker == victim || !attacker->IsPlayer())
+            return damage;
+
+        if (damageType != DIRECT_DAMAGE && damageType != SPELL_DIRECT_DAMAGE)
+            return damage;
+
+        Player* player = attacker->ToPlayer();
+        PlayerAttunements* data = player->CustomData.Get<PlayerAttunements>(PLAYER_DATA_KEY);
+        if (!data || data->PendingHits.size() >= MAX_PENDING_HITS || !HasElementalAttunement(player, data))
+            return damage;
+
+        data->PendingHits.emplace_back(victim->GetGUID(), damage);
+        return damage;
+    }
+};
+
 void AddSC_attunements()
 {
     new npc_attunement_keeper();
     new player_attunements();
     new world_attunements();
+    new unit_attunements();
 }
