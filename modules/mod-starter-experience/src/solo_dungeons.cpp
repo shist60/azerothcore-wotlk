@@ -1,0 +1,331 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "Chat.h"
+#include "Creature.h"
+#include "Group.h"
+#include "GroupReference.h"
+#include "Map.h"
+#include "Player.h"
+#include "PlayerScript.h"
+#include "StringFormat.h"
+#include "UnitScript.h"
+#include <algorithm>
+#include <iterator>
+#include <string>
+
+// Solo dungeons: two bonuses that only apply inside 5-player dungeons (not raids or battlegrounds), to the player and
+// everything they control (pets, totems, guardians).
+//
+// Lone Wolf: for each empty party slot (counting only party members inside the same dungeon), more damage and healing
+// done and less damage taken from enemies. Solo, all four slots are empty.
+//
+// Momentum: every kill adds a stack (up to MOMENTUM_MAX_STACKS) of extra damage and healing done, and restores some
+// health and mana. After a grace period without a kill, stacks fall off one at a time. Low levels are more forgiving:
+// bigger restores, a longer grace period and slower decay. Momentum doesn't decay while sitting (eating or drinking),
+// halves on death and is lost on leaving the dungeon.
+
+namespace
+{
+    // Lone Wolf, per empty party slot.
+    constexpr float LONE_WOLF_DAMAGE_DONE_PCT = 10.0f;
+    constexpr float LONE_WOLF_HEALING_DONE_PCT = 10.0f;
+    constexpr float LONE_WOLF_DAMAGE_TAKEN_PCT = 7.5f; // reduction
+    constexpr uint8 DUNGEON_PARTY_SIZE = 5;
+
+    // Momentum, per stack.
+    constexpr uint8 MOMENTUM_MAX_STACKS = 10;
+    constexpr float MOMENTUM_DAMAGE_DONE_PCT = 3.0f;
+    constexpr float MOMENTUM_HEALING_DONE_PCT = 3.0f;
+
+    constexpr uint32 STATE_CHECK_INTERVAL_MS = 1000;
+    constexpr char const* PLAYER_DATA_KEY = "SoloDungeons";
+
+    // Forgiveness by level band: what each kill restores, how long Momentum holds after a kill, and how often a
+    // stack falls off after that.
+    struct MomentumBand
+    {
+        uint8 MaxLevel;
+        float HealthRestorePct;
+        float ManaRestorePct;
+        uint32 GraceMs;
+        uint32 DecayMs;
+    };
+
+    constexpr MomentumBand MOMENTUM_BANDS[] =
+    {
+        { 20, 6.0f, 10.0f, 60000, 15000 },
+        { 40, 5.0f,  8.0f, 45000, 10000 },
+        { 60, 4.0f,  6.0f, 30000,  8000 },
+        { 255, 3.0f, 5.0f, 20000,  5000 },
+    };
+
+    MomentumBand const& GetBand(Player const* player)
+    {
+        for (MomentumBand const& band : MOMENTUM_BANDS)
+            if (player->GetLevel() <= band.MaxLevel)
+                return band;
+
+        return MOMENTUM_BANDS[std::size(MOMENTUM_BANDS) - 1];
+    }
+
+    struct SoloDungeonData : public DataMap::Base
+    {
+        bool InDungeon = false;
+        uint32 InstanceId = 0;
+        uint8 EmptySlots = 0;
+        uint8 Stacks = 0;
+        uint32 SinceKillMs = 0;
+        uint32 DecayMs = 0;
+        uint32 StateTimerMs = 0;
+        bool WasDead = false;
+    };
+
+    SoloDungeonData* GetData(Player* player)
+    {
+        return player->CustomData.GetDefault<SoloDungeonData>(PLAYER_DATA_KEY);
+    }
+
+    // The player whose bonuses apply to this unit: the player, or the player who owns or controls it.
+    Player* GetBuffedPlayer(Unit* unit)
+    {
+        if (!unit)
+            return nullptr;
+
+        Player* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
+        if (!player)
+            return nullptr;
+
+        SoloDungeonData* data = player->CustomData.Get<SoloDungeonData>(PLAYER_DATA_KEY);
+        if (!data || !data->InDungeon)
+            return nullptr;
+
+        return player;
+    }
+
+    uint8 CountEmptySlots(Player* player)
+    {
+        Group* group = player->GetGroup();
+        if (!group)
+            return DUNGEON_PARTY_SIZE - 1;
+
+        uint8 present = 0;
+        for (GroupReference* itr = group->GetFirstMember(); itr; itr = itr->next())
+            if (Player* member = itr->GetSource())
+                if (member->GetMap() == player->GetMap())
+                    ++present;
+
+        return present >= DUNGEON_PARTY_SIZE ? 0 : uint8(DUNGEON_PARTY_SIZE - present);
+    }
+
+    float DamageDoneMultiplier(Player* player)
+    {
+        SoloDungeonData* data = GetData(player);
+        return (1.0f + data->EmptySlots * LONE_WOLF_DAMAGE_DONE_PCT / 100.0f) *
+            (1.0f + data->Stacks * MOMENTUM_DAMAGE_DONE_PCT / 100.0f);
+    }
+
+    float HealingDoneMultiplier(Player* player)
+    {
+        SoloDungeonData* data = GetData(player);
+        return (1.0f + data->EmptySlots * LONE_WOLF_HEALING_DONE_PCT / 100.0f) *
+            (1.0f + data->Stacks * MOMENTUM_HEALING_DONE_PCT / 100.0f);
+    }
+
+    float DamageTakenMultiplier(Player* player)
+    {
+        SoloDungeonData* data = GetData(player);
+        return std::max(0.0f, 1.0f - data->EmptySlots * LONE_WOLF_DAMAGE_TAKEN_PCT / 100.0f);
+    }
+
+    // Damage between a buffed player's side and an enemy: more when they deal it, less when they take it. Damage
+    // between two player-controlled units (including periodic heals, which use the same hook) is left alone.
+    float GetDamageMultiplier(Unit* target, Unit* attacker)
+    {
+        Player* attackerPlayer = attacker ? attacker->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        Player* targetPlayer = target ? target->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (attackerPlayer && targetPlayer)
+            return 1.0f;
+
+        if (Player* player = GetBuffedPlayer(attacker))
+            return DamageDoneMultiplier(player);
+
+        if (Player* player = GetBuffedPlayer(target))
+            return DamageTakenMultiplier(player);
+
+        return 1.0f;
+    }
+
+    void SendMomentumMessage(Player* player, std::string const& text)
+    {
+        player->GetSession()->SendAreaTriggerMessage(text);
+    }
+
+    void SetStacks(SoloDungeonData* data, uint8 stacks)
+    {
+        data->Stacks = stacks;
+        data->DecayMs = 0;
+    }
+
+    void OnEnterDungeon(Player* player, SoloDungeonData* data)
+    {
+        data->InDungeon = true;
+        data->InstanceId = player->GetInstanceId();
+        data->EmptySlots = CountEmptySlots(player);
+        data->SinceKillMs = 0;
+        SetStacks(data, 0);
+
+        if (!data->EmptySlots)
+            return;
+
+        ChatHandler(player->GetSession()).SendSysMessage(Acore::StringFormat(
+            "Lone Wolf ({} empty party slots): +{:g}% damage and healing done, -{:g}% damage taken. "
+            "Kills build Momentum.", data->EmptySlots, data->EmptySlots * LONE_WOLF_DAMAGE_DONE_PCT,
+            data->EmptySlots * LONE_WOLF_DAMAGE_TAKEN_PCT));
+    }
+
+    void OnLeaveDungeon(SoloDungeonData* data)
+    {
+        data->InDungeon = false;
+        data->InstanceId = 0;
+        data->EmptySlots = 0;
+        data->Stacks = 0;
+        data->SinceKillMs = 0;
+        data->DecayMs = 0;
+    }
+}
+
+class player_solo_dungeons : public PlayerScript
+{
+public:
+    player_solo_dungeons() : PlayerScript("player_solo_dungeons",
+        { PLAYERHOOK_ON_UPDATE, PLAYERHOOK_ON_CREATURE_KILL_CREDIT }) { }
+
+    void OnPlayerUpdate(Player* player, uint32 diff) override
+    {
+        SoloDungeonData* data = GetData(player);
+
+        data->StateTimerMs += diff;
+        if (data->StateTimerMs >= STATE_CHECK_INTERVAL_MS)
+        {
+            data->StateTimerMs = 0;
+            bool const inDungeon = player->IsInWorld() && player->GetMap()->IsNonRaidDungeon();
+
+            if (inDungeon && (!data->InDungeon || data->InstanceId != player->GetInstanceId()))
+                OnEnterDungeon(player, data);
+            else if (!inDungeon && data->InDungeon)
+                OnLeaveDungeon(data);
+            else if (inDungeon)
+                data->EmptySlots = CountEmptySlots(player);
+        }
+
+        if (!data->InDungeon || !data->Stacks)
+            return;
+
+        // Dying halves Momentum (once per death).
+        if (!player->IsAlive())
+        {
+            if (!data->WasDead)
+            {
+                data->WasDead = true;
+                SetStacks(data, data->Stacks / 2);
+                SendMomentumMessage(player, Acore::StringFormat("Momentum {}/{}", data->Stacks, MOMENTUM_MAX_STACKS));
+            }
+            return;
+        }
+        data->WasDead = false;
+
+        // Eating or drinking holds Momentum where it is.
+        if (player->IsSitState())
+            return;
+
+        MomentumBand const& band = GetBand(player);
+        if (data->SinceKillMs < band.GraceMs)
+        {
+            data->SinceKillMs += diff;
+            return;
+        }
+
+        data->DecayMs += diff;
+        if (data->DecayMs < band.DecayMs)
+            return;
+
+        SetStacks(data, data->Stacks - 1);
+        SendMomentumMessage(player, data->Stacks ? Acore::StringFormat("Momentum fading: {}/{}", data->Stacks,
+            MOMENTUM_MAX_STACKS) : std::string("Momentum lost"));
+    }
+
+    void OnPlayerCreatureKillCredit(Player* player, Creature* killed) override
+    {
+        SoloDungeonData* data = GetData(player);
+        if (!data->InDungeon || !killed || killed->IsCritter() || !player->IsAlive())
+            return;
+
+        data->SinceKillMs = 0;
+        data->DecayMs = 0;
+        if (data->Stacks < MOMENTUM_MAX_STACKS)
+            SetStacks(data, data->Stacks + 1);
+
+        MomentumBand const& band = GetBand(player);
+        player->ModifyHealth(int32(player->GetMaxHealth() * band.HealthRestorePct / 100.0f));
+        if (player->GetMaxPower(POWER_MANA) > 0)
+            player->ModifyPower(POWER_MANA, int32(player->GetMaxPower(POWER_MANA) * band.ManaRestorePct / 100.0f));
+
+        SendMomentumMessage(player, Acore::StringFormat("Momentum {}/{}", data->Stacks, MOMENTUM_MAX_STACKS));
+    }
+};
+
+class unit_solo_dungeons : public UnitScript
+{
+public:
+    unit_solo_dungeons() : UnitScript("unit_solo_dungeons", true, { UNITHOOK_MODIFY_MELEE_DAMAGE,
+        UNITHOOK_MODIFY_SPELL_DAMAGE_TAKEN, UNITHOOK_MODIFY_PERIODIC_DAMAGE_AURAS_TICK,
+        UNITHOOK_MODIFY_HEAL_RECEIVED }) { }
+
+    void ModifyMeleeDamage(Unit* target, Unit* attacker, uint32& damage) override
+    {
+        damage = uint32(damage * GetDamageMultiplier(target, attacker));
+    }
+
+    void ModifySpellDamageTaken(Unit* target, Unit* attacker, int32& damage, SpellInfo const* /*spellInfo*/) override
+    {
+        if (damage > 0)
+            damage = int32(damage * GetDamageMultiplier(target, attacker));
+    }
+
+    void ModifyPeriodicDamageAurasTick(Unit* target, Unit* attacker, uint32& damage,
+        SpellInfo const* /*spellInfo*/) override
+    {
+        damage = uint32(damage * GetDamageMultiplier(target, attacker));
+    }
+
+    // The core passes healer and target in different orders depending on the heal, so only heals within one
+    // player's own side are boosted (themselves, their pet), whichever way round they arrive.
+    void ModifyHealReceived(Unit* target, Unit* healer, uint32& heal, SpellInfo const* /*spellInfo*/) override
+    {
+        Player* a = GetBuffedPlayer(target);
+        Player* b = GetBuffedPlayer(healer);
+        if (a && a == b)
+            heal = uint32(heal * HealingDoneMultiplier(a));
+    }
+};
+
+void AddSC_solo_dungeons()
+{
+    new player_solo_dungeons();
+    new unit_solo_dungeons();
+}

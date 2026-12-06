@@ -16,8 +16,10 @@
  */
 
 void AddSC_attunements();
+void AddSC_solo_dungeons();
 
 void Addmod_starter_experienceScripts()
 {
     AddSC_attunements();
+    AddSC_solo_dungeons();
 }
