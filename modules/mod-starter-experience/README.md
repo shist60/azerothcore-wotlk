@@ -43,6 +43,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_30_stronger_attunements_lone_wolf.sql` | Swiftness and Precision 20%, Renewal 15%, matching buff tooltips |
 | `data/sql/db-world/mod_starter_experience_31_renewal_per_second.sql` | Renewal 3% every second |
 | `data/sql/db-world/mod_starter_experience_32_attunement_tome.sql` | Tome of Attunement (item 9100004, spell 91014), Prove Your Worth reward; removes the capital inn keepers |
+| `data/sql/db-world/mod_starter_experience_33_move_auction_house_keepers.sql` | Auction house keepers at the positions chosen in game, with their map markers |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
