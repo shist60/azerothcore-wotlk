@@ -25,7 +25,6 @@
 #include "StringFormat.h"
 #include "UnitScript.h"
 #include <algorithm>
-#include <iterator>
 #include <string>
 
 // Solo dungeons: two bonuses that only apply inside 5-player dungeons (not raids or battlegrounds), to the player and
@@ -34,10 +33,11 @@
 // Lone Wolf: for each empty party slot (counting only party members inside the same dungeon), more damage and healing
 // done and less damage taken from enemies. Solo, all four slots are empty.
 //
-// Momentum: every kill adds a stack (up to MOMENTUM_MAX_STACKS) of extra damage and healing done, and restores some
-// health and mana. After a grace period without a kill, stacks fall off one at a time. Low levels are more forgiving:
-// bigger restores, a longer grace period and slower decay. Momentum doesn't decay while sitting (eating or drinking),
-// halves on death and is lost on leaving the dungeon.
+// Momentum: every kill adds a stack (up to MOMENTUM_MAX_STACKS) of extra damage and healing done, restores some
+// health and mana over KILL_BOOST_MS (it keeps flowing in combat and while casting, and kills in
+// quick succession add up), and for KILL_BOOST_MS gives rage (warriors, bears) or extra energy (rogues, cats).
+// After MOMENTUM_GRACE_MS without a kill, stacks fall off one every MOMENTUM_DECAY_MS. Momentum doesn't decay while
+// sitting (eating or drinking), halves on death and is lost on leaving the dungeon.
 
 namespace
 {
@@ -52,36 +52,22 @@ namespace
     constexpr float MOMENTUM_DAMAGE_DONE_PCT = 3.0f;
     constexpr float MOMENTUM_HEALING_DONE_PCT = 3.0f;
 
+    constexpr uint32 MOMENTUM_GRACE_MS = 60000;
+    constexpr uint32 MOMENTUM_DECAY_MS = 20000;
+
+    // After each kill, every second for KILL_BOOST_MS: rage gained (1 rage is 10 internally) and energy gained
+    // (base energy regeneration is 10 per second, so 2 is +20%).
+    constexpr uint32 KILL_BOOST_MS = 10000;
+    constexpr uint32 KILL_BOOST_TICK_MS = 1000;
+    constexpr int32 KILL_BOOST_RAGE_PER_TICK = 10;
+    constexpr int32 KILL_BOOST_ENERGY_PER_TICK = 2;
+
     constexpr uint32 STATE_CHECK_INTERVAL_MS = 1000;
     constexpr char const* PLAYER_DATA_KEY = "SoloDungeons";
 
-    // Forgiveness by level band: what each kill restores, how long Momentum holds after a kill, and how often a
-    // stack falls off after that.
-    struct MomentumBand
-    {
-        uint8 MaxLevel;
-        float HealthRestorePct;
-        float ManaRestorePct;
-        uint32 GraceMs;
-        uint32 DecayMs;
-    };
-
-    constexpr MomentumBand MOMENTUM_BANDS[] =
-    {
-        { 20, 6.0f, 10.0f, 60000, 15000 },
-        { 40, 5.0f,  8.0f, 45000, 10000 },
-        { 60, 4.0f,  6.0f, 30000,  8000 },
-        { 255, 3.0f, 5.0f, 20000,  5000 },
-    };
-
-    MomentumBand const& GetBand(Player const* player)
-    {
-        for (MomentumBand const& band : MOMENTUM_BANDS)
-            if (player->GetLevel() <= band.MaxLevel)
-                return band;
-
-        return MOMENTUM_BANDS[std::size(MOMENTUM_BANDS) - 1];
-    }
+    // What each kill restores over KILL_BOOST_MS, as % of max health and mana.
+    constexpr float KILL_HEALTH_RESTORE_PCT = 6.0f;
+    constexpr float KILL_MANA_RESTORE_PCT = 10.0f;
 
     struct SoloDungeonData : public DataMap::Base
     {
@@ -92,6 +78,10 @@ namespace
         uint32 SinceKillMs = 0;
         uint32 DecayMs = 0;
         uint32 StateTimerMs = 0;
+        uint32 BoostMs = 0;
+        uint32 BoostTickMs = 0;
+        float HealthPoolPct = 0.0f; // still to restore, % of max
+        float ManaPoolPct = 0.0f;
         bool WasDead = false;
     };
 
@@ -206,6 +196,51 @@ namespace
         data->Stacks = 0;
         data->SinceKillMs = 0;
         data->DecayMs = 0;
+        data->BoostMs = 0;
+        data->BoostTickMs = 0;
+        data->HealthPoolPct = 0.0f;
+        data->ManaPoolPct = 0.0f;
+    }
+
+    // Moves up to step from pool, returning the amount moved.
+    float Drain(float& pool, float step)
+    {
+        float const amount = std::min(pool, step);
+        pool -= amount;
+        return amount;
+    }
+
+    void UpdateKillBoost(Player* player, SoloDungeonData* data, uint32 diff)
+    {
+        bool const restoring = data->HealthPoolPct > 0.0f || data->ManaPoolPct > 0.0f;
+        if ((!data->BoostMs && !restoring) || !player->IsAlive())
+            return;
+
+        bool const boosting = data->BoostMs > 0;
+        data->BoostMs = diff >= data->BoostMs ? 0 : data->BoostMs - diff;
+        data->BoostTickMs += diff;
+        if (data->BoostTickMs < KILL_BOOST_TICK_MS)
+            return;
+
+        data->BoostTickMs -= KILL_BOOST_TICK_MS;
+
+        // Health and mana: each kill's restore is spread evenly over KILL_BOOST_MS. Given directly, so it isn't
+        // paused by combat or casting.
+        float const ticks = float(KILL_BOOST_MS / KILL_BOOST_TICK_MS);
+        if (float const pct = Drain(data->HealthPoolPct, KILL_HEALTH_RESTORE_PCT / ticks); pct > 0.0f)
+            player->ModifyHealth(std::max(1, int32(player->GetMaxHealth() * pct / 100.0f)));
+        if (float const pct = Drain(data->ManaPoolPct, KILL_MANA_RESTORE_PCT / ticks); pct > 0.0f)
+            if (player->GetMaxPower(POWER_MANA) > 0)
+                player->ModifyPower(POWER_MANA, std::max(1, int32(player->GetMaxPower(POWER_MANA) * pct / 100.0f)));
+
+        if (!boosting)
+            return;
+
+        // Only the power the player is using right now, so a druid gets rage in Bear Form and energy in Cat Form.
+        if (player->getPowerType() == POWER_RAGE)
+            player->ModifyPower(POWER_RAGE, KILL_BOOST_RAGE_PER_TICK);
+        else if (player->getPowerType() == POWER_ENERGY)
+            player->ModifyPower(POWER_ENERGY, KILL_BOOST_ENERGY_PER_TICK);
     }
 }
 
@@ -233,7 +268,12 @@ public:
                 data->EmptySlots = CountEmptySlots(player);
         }
 
-        if (!data->InDungeon || !data->Stacks)
+        if (!data->InDungeon)
+            return;
+
+        UpdateKillBoost(player, data, diff);
+
+        if (!data->Stacks)
             return;
 
         // Dying halves Momentum (once per death).
@@ -253,15 +293,14 @@ public:
         if (player->IsSitState())
             return;
 
-        MomentumBand const& band = GetBand(player);
-        if (data->SinceKillMs < band.GraceMs)
+        if (data->SinceKillMs < MOMENTUM_GRACE_MS)
         {
             data->SinceKillMs += diff;
             return;
         }
 
         data->DecayMs += diff;
-        if (data->DecayMs < band.DecayMs)
+        if (data->DecayMs < MOMENTUM_DECAY_MS)
             return;
 
         SetStacks(data, data->Stacks - 1);
@@ -277,13 +316,14 @@ public:
 
         data->SinceKillMs = 0;
         data->DecayMs = 0;
+        if (!data->BoostMs)
+            data->BoostTickMs = 0;
+        data->BoostMs = KILL_BOOST_MS;
         if (data->Stacks < MOMENTUM_MAX_STACKS)
             SetStacks(data, data->Stacks + 1);
 
-        MomentumBand const& band = GetBand(player);
-        player->ModifyHealth(int32(player->GetMaxHealth() * band.HealthRestorePct / 100.0f));
-        if (player->GetMaxPower(POWER_MANA) > 0)
-            player->ModifyPower(POWER_MANA, int32(player->GetMaxPower(POWER_MANA) * band.ManaRestorePct / 100.0f));
+        data->HealthPoolPct += KILL_HEALTH_RESTORE_PCT;
+        data->ManaPoolPct += KILL_MANA_RESTORE_PCT;
 
         SendMomentumMessage(player, Acore::StringFormat("Momentum {}/{}", data->Stacks, MOMENTUM_MAX_STACKS));
     }

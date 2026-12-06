@@ -130,16 +130,14 @@ their pets and totems. Values are constants at the top of the file.
 **Lone Wolf**, per empty party slot (party members elsewhere count as empty; solo is 4 empty slots):
 +10% damage done, +10% healing done, 7.5% less damage taken from enemies. Solo: +40%, +40%, -30%.
 
-**Momentum**: each kill adds a stack, up to 10. Each stack is +3% damage and healing done (+30% at 10 stacks), and
-each kill restores some health and mana. Stacks start falling off one at a time after a grace period without kills.
-Momentum holds while sitting (eating or drinking), halves on death and resets on leaving the dungeon.
+**Momentum**: each kill adds a stack, up to 10. Each stack is +3% damage and healing done (+30% at 10 stacks).
+Stacks hold for 60 seconds after the last kill, then one falls off every 20 seconds. Momentum holds while sitting
+(eating or drinking), halves on death and resets on leaving the dungeon.
 
-| Level | Kill restores (health / mana) | Grace period | Then 1 stack lost every |
-|---|---|---|---|
-| 1-20 | 6% / 10% | 60 s | 15 s |
-| 21-40 | 5% / 8% | 45 s | 10 s |
-| 41-60 | 4% / 6% | 30 s | 8 s |
-| 61+ | 3% / 5% | 20 s | 5 s |
+Each kill also restores 6% of max health and 10% of max mana, spread evenly over 10 seconds, at every level. It
+keeps flowing in combat and while casting, and kills in quick succession add up. For the same 10 seconds it gives 1
+rage per second (warriors, Bear Form) or 20% faster energy regeneration (rogues, Cat Form); a new kill restarts those
+10 seconds.
 
 Stack changes show as yellow text in the middle of the screen; there is no buff icon.
 
