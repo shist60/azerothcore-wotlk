@@ -33,6 +33,7 @@ Custom starting-zone changes for this server.
 | `data/sql/db-world/mod_starter_experience_20_all_races_all_classes.sql` | Every class for every race: start locations, action bars, skills, outfits, extra class trainers |
 | `data/sql/db-world/mod_starter_experience_21_class_quests_all_races.sql` | Opens class quests to the new race/class pairs; local Call of Earth replicas |
 | `data/sql/db-world/mod_starter_experience_22_block_outland_northrend.sql` | Closes the Dark Portal, Northrend, the Northrend boats/zeppelins and mage teleports to Shattrath/Dalaran |
+| `data/sql/db-world/mod_starter_experience_23_remove_school_immunities.sql` | Removes single-school immunities (e.g. fire elementals vs Fireball) from non-boss creatures |
 | `data/sql/db-characters/mod_starter_experience_01_attunements.sql` | Per-character attunement tables |
 
 Existing characters can get the multitool with `.additem 9100002`. They don't get the professions automatically.
